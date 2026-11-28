@@ -10,6 +10,7 @@ import java.util.Map;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,8 +24,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api")
 public class StoreController {
     private final JdbcTemplate db;
+    private final RememberMeService rememberMe;
     private final SecureRandom random = new SecureRandom();
-    public StoreController(JdbcTemplate db) { this.db = db; }
+    public StoreController(JdbcTemplate db, RememberMeService rememberMe) { this.db = db; this.rememberMe = rememberMe; }
 
     private ResponseStatusException bad(String message) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, message); }
     private String required(Map<String, Object> data, String key, int max) {
@@ -56,24 +58,68 @@ public class StoreController {
         return (Long) id;
     }
     @PostMapping("/register") @Transactional
-    public Map<String, Object> register(@RequestBody Map<String, Object> input, HttpServletRequest request) {
+    public Map<String, Object> register(@RequestBody Map<String, Object> input, HttpServletRequest request, HttpServletResponse response) {
         String name = required(input, "shopName", 150), email = required(input, "email", 254).toLowerCase(), password = required(input, "password", 128);
         if (!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$") || password.length() < 10) throw bad("Enter a valid email and a password of at least 10 characters");
         if (!db.queryForList("SELECT id FROM gs_owners WHERE email = ?", email).isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
         long id = insert("INSERT INTO gs_shops(name) VALUES (?)", name);
         insert("INSERT INTO gs_owners(shop_id,email,password_hash) VALUES (?,?,?)", id, email, newHash(password));
-        request.getSession().invalidate(); request.getSession(true).setAttribute("shopId", id);
+        HttpSession session = request.getSession(true); request.changeSessionId(); session.setAttribute("shopId", id);
+        rememberMe.setRemembered(request, response, "OWNER", id, Boolean.TRUE.equals(input.get("rememberMe")));
         return Map.of("shopName", name);
     }
     @PostMapping("/login")
-    public Map<String, Object> login(@RequestBody Map<String, Object> input, HttpServletRequest request) {
+    public Map<String, Object> login(@RequestBody Map<String, Object> input, HttpServletRequest request, HttpServletResponse response) {
         String email = required(input, "email", 254).toLowerCase(), password = required(input, "password", 128);
         List<Map<String, Object>> rows = db.queryForList("SELECT o.shop_id, o.password_hash, s.name FROM gs_owners o JOIN gs_shops s ON s.id=o.shop_id WHERE o.email=?", email);
         if (rows.isEmpty() || !verify(password, (String) rows.get(0).get("password_hash"))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Incorrect email or password");
-        request.getSession().invalidate(); request.getSession(true).setAttribute("shopId", ((Number) rows.get(0).get("shop_id")).longValue());
+        HttpSession session = request.getSession(true); request.changeSessionId(); session.setAttribute("shopId", ((Number) rows.get(0).get("shop_id")).longValue());
+        rememberMe.setRemembered(request, response, "OWNER", ((Number) rows.get(0).get("shop_id")).longValue(), Boolean.TRUE.equals(input.get("rememberMe")));
         return Map.of("shopName", rows.get(0).get("name"));
     }
-    @PostMapping("/logout") public Map<String, Boolean> logout(HttpSession session) { session.invalidate(); return Map.of("ok", true); }
+    @PostMapping("/logout") public Map<String, Boolean> logout(HttpServletRequest request, HttpServletResponse response) { rememberMe.logout(request,response,"OWNER"); HttpSession session=request.getSession(false); if(session!=null) { session.removeAttribute("shopId"); request.changeSessionId(); } return Map.of("ok", true); }
+    private void attachGuestBookings(HttpSession session, long customerId) {
+        String token = (String) session.getAttribute("customerToken");
+        if (token != null) {
+            db.update("INSERT INTO gs_customer_bookings(booking_id,customer_id) SELECT b.id, ? FROM gs_bookings b LEFT JOIN gs_customer_bookings cb ON cb.booking_id=b.id WHERE b.customer_token=? AND cb.booking_id IS NULL", customerId, token);
+            session.removeAttribute("customerToken");
+        }
+    }
+    @PostMapping("/customer/register") @Transactional
+    public Map<String, Object> customerRegister(@RequestBody Map<String, Object> input, HttpServletRequest request, HttpServletResponse response) {
+        String name = required(input, "name", 150), email = required(input, "email", 254).toLowerCase(java.util.Locale.ROOT), password = required(input, "password", 128);
+        if (!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$") || password.length() < 10) throw bad("Enter a valid email and a password of at least 10 characters");
+        if (!db.queryForList("SELECT id FROM gs_customers WHERE email=?", email).isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
+        long id = insert("INSERT INTO gs_customers(name,email,password_hash) VALUES (?,?,?)", name, email, newHash(password));
+        HttpSession session = request.getSession(true);
+        request.changeSessionId();
+        attachGuestBookings(session, id);
+        session.setAttribute("customerId", id);
+        rememberMe.setRemembered(request, response, "CUSTOMER", id, Boolean.TRUE.equals(input.get("rememberMe")));
+        return Map.of("name", name, "email", email);
+    }
+    @PostMapping("/customer/login") @Transactional
+    public Map<String, Object> customerLogin(@RequestBody Map<String, Object> input, HttpServletRequest request, HttpServletResponse response) {
+        String email = required(input, "email", 254).toLowerCase(java.util.Locale.ROOT), password = required(input, "password", 128);
+        List<Map<String, Object>> rows = db.queryForList("SELECT id,name,password_hash FROM gs_customers WHERE email=?", email);
+        if (rows.isEmpty() || !verify(password, (String) rows.get(0).get("password_hash"))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Incorrect email or password");
+        long id = ((Number) rows.get(0).get("id")).longValue();
+        HttpSession session = request.getSession(true);
+        request.changeSessionId();
+        attachGuestBookings(session, id);
+        session.setAttribute("customerId", id);
+        rememberMe.setRemembered(request, response, "CUSTOMER", id, Boolean.TRUE.equals(input.get("rememberMe")));
+        return Map.of("name", rows.get(0).get("name"), "email", email);
+    }
+    @GetMapping("/customer/me")
+    public Map<String, Object> customerMe(HttpSession session) {
+        Object id = session.getAttribute("customerId");
+        if (!(id instanceof Long)) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please sign in");
+        List<Map<String, Object>> rows = db.queryForList("SELECT name,email FROM gs_customers WHERE id=?", id);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please sign in");
+        return rows.get(0);
+    }
+    @PostMapping("/customer/logout") public Map<String, Boolean> customerLogout(HttpServletRequest request, HttpServletResponse response) { rememberMe.logout(request,response,"CUSTOMER"); HttpSession session=request.getSession(false); if(session!=null) { session.removeAttribute("customerId"); session.removeAttribute("customerToken"); request.changeSessionId(); } return Map.of("ok", true); }
     @GetMapping("/owner/me") public Map<String, Object> me(HttpSession session) { return Map.of("shopName", db.queryForObject("SELECT name FROM gs_shops WHERE id=?", String.class, shop(session))); }
     @GetMapping("/items") public List<Map<String, Object>> items() { return db.queryForList("SELECT id, name, quantity, original_price AS originalPrice, sale_price AS salePrice, deadline, sold_out AS soldOut, CONCAT('/api/items/',id,'/image') AS photo FROM gs_items WHERE deleted=FALSE AND deadline>NOW() ORDER BY id DESC"); }
     @GetMapping("/owner/items") public List<Map<String, Object>> ownerItems(HttpSession session) { return db.queryForList("SELECT id, name, quantity, original_price AS originalPrice, sale_price AS salePrice, deadline, sold_out AS soldOut, CONCAT('/api/items/',id,'/image') AS photo FROM gs_items WHERE shop_id=? AND deleted=FALSE ORDER BY id DESC", shop(session)); }
@@ -100,9 +146,64 @@ public class StoreController {
         if(!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) throw bad("Invalid email");
         var rows=db.queryForList("SELECT sale_price FROM gs_items WHERE id=? AND deleted=FALSE AND sold_out=FALSE AND deadline>NOW() AND quantity>=? FOR UPDATE",id,qty); if(rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,"Item unavailable or insufficient quantity");
         String token=(String)session.getAttribute("customerToken"); if(token==null) { byte[] bytes=new byte[32]; random.nextBytes(bytes); token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); session.setAttribute("customerToken",token); }
-        int price=((Number)rows.get(0).get("sale_price")).intValue(); db.update("UPDATE gs_items SET quantity=quantity-? WHERE id=?",qty,id); long bookingId=insert("INSERT INTO gs_bookings(item_id,customer_token,customer_name,customer_email,customer_phone,quantity,unit_price) VALUES (?,?,?,?,?,?,?)",id,token,name,email,phone,qty,price); return Map.of("id",bookingId,"totalPrice",price*qty);
+        int price=((Number)rows.get(0).get("sale_price")).intValue(); db.update("UPDATE gs_items SET quantity=quantity-? WHERE id=?",qty,id); long bookingId=insert("INSERT INTO gs_bookings(item_id,customer_token,customer_name,customer_email,customer_phone,quantity,unit_price) VALUES (?,?,?,?,?,?,?)",id,token,name,email,phone,qty,price); Object customerId=session.getAttribute("customerId"); if(customerId instanceof Long) db.update("INSERT INTO gs_customer_bookings(booking_id,customer_id) VALUES (?,?)",bookingId,customerId); db.update("INSERT INTO gs_owner_booking_notifications(booking_id) VALUES (?)",bookingId); return Map.of("id",bookingId,"totalPrice",price*qty);
     }
     @GetMapping("/owner/bookings") public List<Map<String,Object>> ownerBookings(HttpSession session) { return db.queryForList("SELECT b.id,b.customer_name AS customerName,i.name AS productName,b.quantity,b.quantity*b.unit_price AS totalPrice,b.status,b.created_at AS reservedAt FROM gs_bookings b JOIN gs_items i ON b.item_id=i.id WHERE i.shop_id=? ORDER BY b.id DESC",shop(session)); }
-    @PostMapping("/owner/bookings/{id}/pickup") public Map<String, Boolean> pickup(@PathVariable long id,HttpSession session) { if(db.update("UPDATE gs_bookings b JOIN gs_items i ON b.item_id=i.id SET b.status='PICKED_UP' WHERE b.id=? AND i.shop_id=?",id,shop(session))==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND); return Map.of("ok",true); }
-    @GetMapping("/my-bookings") public List<Map<String,Object>> myBookings(HttpSession session) { String token=(String)session.getAttribute("customerToken"); if(token==null) return List.of(); return db.queryForList("SELECT b.id,i.name AS foodName,b.quantity,b.unit_price AS salePrice,b.quantity*b.unit_price AS totalPrice,b.status,b.created_at AS bookedAt FROM gs_bookings b JOIN gs_items i ON b.item_id=i.id WHERE b.customer_token=? ORDER BY b.id DESC",token); }
+    @GetMapping("/owner/bookings/notifications")
+    public List<Map<String,Object>> ownerNotifications(HttpSession session) {
+        return db.queryForList("SELECT n.id,n.booking_id AS bookingId FROM gs_owner_booking_notifications n JOIN gs_bookings b ON n.booking_id=b.id JOIN gs_items i ON b.item_id=i.id WHERE i.shop_id=? AND n.read_at IS NULL ORDER BY n.id",shop(session));
+    }
+    @PostMapping("/owner/bookings/notifications/read") @Transactional
+    public Map<String,Boolean> markOwnerNotificationsRead(@RequestBody Map<String,Object> input,HttpSession session) {
+        long shopId=shop(session);
+        Object raw=input.get("ids");
+        if(!(raw instanceof List<?> ids) || ids.size()>10000) throw bad("Invalid notification list");
+        for(Object value: ids) {
+            if(!(value instanceof Number number) || number.longValue()<=0 || number.doubleValue()!=number.longValue()) throw bad("Invalid notification ID");
+            db.update("UPDATE gs_owner_booking_notifications n JOIN gs_bookings b ON b.id=n.booking_id JOIN gs_items i ON i.id=b.item_id SET n.read_at=CURRENT_TIMESTAMP WHERE n.id=? AND i.shop_id=? AND n.read_at IS NULL",number.longValue(),shopId);
+        }
+        return Map.of("ok",true);
+    }
+    @PostMapping("/owner/bookings/{id}/pickup") @Transactional
+    public Map<String, Boolean> pickup(@PathVariable long id,HttpSession session) {
+        List<String> statuses = db.query("SELECT b.status FROM gs_bookings b JOIN gs_items i ON b.item_id=i.id WHERE b.id=? AND i.shop_id=? FOR UPDATE", (rs, n) -> rs.getString(1), id, shop(session));
+        if(statuses.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if(!"PICKED_UP".equals(statuses.get(0))) {
+            db.update("UPDATE gs_bookings SET status='PICKED_UP' WHERE id=?", id);
+            db.update("INSERT INTO gs_booking_notifications(booking_id,status) VALUES (?,?)", id, "PICKED_UP");
+        }
+        return Map.of("ok",true);
+    }
+    @GetMapping("/my-bookings/notifications")
+    public List<Map<String,Object>> unreadNotifications(HttpSession session) {
+        String query="SELECT n.id,n.booking_id AS bookingId FROM gs_booking_notifications n JOIN gs_bookings b ON n.booking_id=b.id ";
+        Object customerId=session.getAttribute("customerId");
+        if(customerId instanceof Long) return db.queryForList(query+"JOIN gs_customer_bookings cb ON cb.booking_id=b.id WHERE cb.customer_id=? AND n.read_at IS NULL ORDER BY n.id",customerId);
+        String token=(String)session.getAttribute("customerToken");
+        if(token==null) return List.of();
+        return db.queryForList(query+"LEFT JOIN gs_customer_bookings cb ON cb.booking_id=b.id WHERE b.customer_token=? AND cb.booking_id IS NULL AND n.read_at IS NULL ORDER BY n.id",token);
+    }
+    @PostMapping("/my-bookings/notifications/read") @Transactional
+    public Map<String,Boolean> markNotificationsRead(@RequestBody Map<String,Object> input,HttpSession session) {
+        Object raw=input.get("ids");
+        if(!(raw instanceof List<?> ids) || ids.size()>10000) throw bad("Invalid notification list");
+        Object customerId=session.getAttribute("customerId");
+        String token=(String)session.getAttribute("customerToken");
+        if(!(customerId instanceof Long) && token==null) return Map.of("ok",true);
+        for(Object value: ids) {
+            if(!(value instanceof Number number) || number.longValue()<=0 || number.doubleValue()!=number.longValue()) throw bad("Invalid notification ID");
+            if(customerId instanceof Long) db.update("UPDATE gs_booking_notifications n JOIN gs_customer_bookings cb ON cb.booking_id=n.booking_id SET n.read_at=CURRENT_TIMESTAMP WHERE n.id=? AND cb.customer_id=? AND n.read_at IS NULL",number.longValue(),customerId);
+            else db.update("UPDATE gs_booking_notifications n JOIN gs_bookings b ON b.id=n.booking_id LEFT JOIN gs_customer_bookings cb ON cb.booking_id=b.id SET n.read_at=CURRENT_TIMESTAMP WHERE n.id=? AND b.customer_token=? AND cb.booking_id IS NULL AND n.read_at IS NULL",number.longValue(),token);
+        }
+        return Map.of("ok",true);
+    }
+    @GetMapping("/my-bookings") public List<Map<String,Object>> myBookings(HttpSession session) {
+        // Keep all statuses in history, even when an item has been removed from listings.
+        String details="SELECT b.id,i.name AS foodName,s.name AS shopName,b.quantity,b.unit_price AS salePrice,b.quantity*b.unit_price AS totalPrice,b.status,b.created_at AS bookedAt FROM gs_bookings b JOIN gs_items i ON b.item_id=i.id JOIN gs_shops s ON i.shop_id=s.id ";
+        Object customerId=session.getAttribute("customerId");
+        if(customerId instanceof Long) return db.queryForList(details+"JOIN gs_customer_bookings cb ON cb.booking_id=b.id WHERE cb.customer_id=? ORDER BY b.id DESC",customerId);
+        String token=(String)session.getAttribute("customerToken");
+        if(token==null) return List.of();
+        return db.queryForList(details+"LEFT JOIN gs_customer_bookings cb ON cb.booking_id=b.id WHERE b.customer_token=? AND cb.booking_id IS NULL ORDER BY b.id DESC",token);
+    }
 }

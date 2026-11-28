@@ -10,24 +10,28 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="user.css">
   <link rel="stylesheet" href="prices.css">
+  <link rel="stylesheet" href="responsive-accessible.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="site-shell">
     <header class="site-header">
-      <a class="brand" href="index.html"><span class="brand-mark">g</span><span>the good store</span></a>
-      <nav aria-label="Main navigation"><a href="index.html">Find food</a><a class="nav-active" href="bookings.html">My bookings <span class="booking-count" id="booking-count">0</span></a></nav>
+      <a class="brand" href="index.html?v=customer-login"><span class="brand-mark">g</span><span>the good store</span></a>
+      <nav aria-label="Main navigation"><a href="index.html?v=customer-login">Find food</a><a class="nav-active" href="bookings.html?v=customer-login" id="booking-link">My bookings <span class="booking-count" id="booking-count" hidden aria-hidden="true"></span></a><a href="login.html?v=customer-login" id="customer-account">Sign in</a></nav>
       <a class="owner-link" href="../Shop%20owner%20log%20in%20screen/shop-owner-login.html">Shop owner <span>→</span></a>
     </header>
-    <main class="bookings-main">
+    <main class="bookings-main" id="main-content" tabindex="-1">
       <div class="bookings-heading"><p class="eyebrow">YOUR LITTLE PLANS</p><h1>My bookings</h1><p>Keep track of the food you’ve reserved.</p></div>
       <div class="booking-list" id="booking-list"></div>
-      <a class="back-to-food" href="index.html">← Find more food</a>
+      <a class="back-to-food" href="index.html?v=customer-login">← Find more food</a>
     </main>
-    <footer class="site-footer"><a class="brand" href="index.html"><span class="brand-mark">g</span><span>the good store</span></a><span>Good things are better shared.</span><span>© 2025 The Good Store</span></footer>
+    <footer class="site-footer"><a class="brand" href="index.html?v=customer-login"><span class="brand-mark">g</span><span>the good store</span></a><span>Good things are better shared.</span><span>© 2025 The Good Store</span></footer>
   </div>
+  <script src="booking-notifications.js?v=1"></script>
   <script>
     const BOOKINGS_KEY = 'good-store-bookings-v1';
     const bookingList = document.querySelector('#booking-list');
+    fetch('/api/customer/me').then(response => response.ok ? response.json() : null).then(customer => { if (customer) { const link = document.querySelector('#customer-account'); link.textContent = 'My account'; link.href = 'account.html'; } }).catch(() => {});
 
     function readBookings() {
       // Later, replace this localStorage code with: fetch('/api/bookings')
@@ -42,11 +46,17 @@
       return element;
     }
 
+    let loadingBookings = false;
     async function renderBookings() {
+      if (loadingBookings || document.hidden) return;
+      loadingBookings = true;
+      try {
+      let notifications = null;
+      try { notifications = await getUnreadNotifications(); showUnreadCount(notifications.length); }
+      catch (error) { /* Still show booking history if notifications cannot load. */ }
       let bookings;
-      try { const response = await fetch('/api/my-bookings'); if (!response.ok) throw new Error(); bookings = await response.json(); }
+      try { const response = await fetch('/api/my-bookings', { cache: 'no-store' }); if (!response.ok) throw new Error(); bookings = await response.json(); }
       catch (error) { bookingList.textContent = 'Could not load bookings. Please try again later.'; return; }
-      document.querySelector('#booking-count').textContent = String(bookings.length);
       bookingList.replaceChildren();
 
       if (bookings.length === 0) {
@@ -55,7 +65,7 @@
         empty.append(makeElement('h2', '', 'Nothing reserved yet'));
         empty.append(makeElement('p', '', 'When you reserve a food special, it will show up here.'));
         const link = makeElement('a', 'book-button empty-link', 'Browse food →');
-        link.href = 'index.html';
+        link.href = 'index.html?v=customer-login';
         empty.append(link);
         bookingList.append(empty);
         return;
@@ -66,18 +76,35 @@
         const icon = makeElement('div', 'booking-card-icon', '✓');
         const details = makeElement('div', 'booking-card-details');
         details.append(makeElement('h2', '', booking.foodName));
-        details.append(makeElement('p', '', `${booking.quantity} portion${booking.quantity === 1 ? '' : 's'} · Reserved ${booking.bookedAt}`));
-        if (booking.originalPrice && booking.salePrice) {
-          const prices = `Original ¥${Number(booking.originalPrice).toLocaleString('ja-JP')} · Sale ¥${Number(booking.salePrice).toLocaleString('ja-JP')} each · Total ¥${Number(booking.totalPrice).toLocaleString('ja-JP')}`;
+        details.append(makeElement('p', '', `Shop: ${booking.shopName}`));
+        details.append(makeElement('p', '', `${booking.quantity} portion${booking.quantity === 1 ? '' : 's'} · Ordered ${booking.bookedAt}`));
+        if (booking.salePrice != null && booking.totalPrice != null) {
+          const prices = `¥${Number(booking.salePrice).toLocaleString('ja-JP')} each · Total ¥${Number(booking.totalPrice).toLocaleString('ja-JP')}`;
           details.append(makeElement('p', 'booking-price', prices));
         }
         if (booking.deadline) details.append(makeElement('p', 'booking-deadline', `Reservation deadline: ${booking.deadline}`));
-        card.append(icon, details, makeElement('span', 'booking-status', booking.status || 'Requested'));
+        const status = booking.status === 'PICKED_UP' ? 'Picked up' : booking.status === 'REQUESTED' ? 'Requested' : (booking.status || 'Requested');
+        card.append(icon, details, makeElement('span', 'booking-status', status));
         bookingList.append(card);
       });
+      // Only mark updates for bookings that were actually displayed in this view.
+      if (notifications && !document.hidden) {
+        const shownIds = new Set(bookings.map(booking => String(booking.id)));
+        const ids = notifications.filter(note => shownIds.has(String(note.bookingId))).map(note => note.id);
+        if (ids.length) {
+          try {
+            const response = await fetch('/api/my-bookings/notifications/read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+            if (!response.ok) throw new Error('Could not mark updates as read');
+          } catch (error) { return; }
+        }
+        await refreshBookingBadge();
+      }
+      } finally { loadingBookings = false; }
     }
 
-    renderBookings();
+    window.addEventListener('pageshow', renderBookings);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) renderBookings(); });
+    setInterval(() => { if (!document.hidden) renderBookings(); }, 30000);
   </script>
 </body>
 </html>

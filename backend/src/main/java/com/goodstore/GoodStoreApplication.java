@@ -19,5 +19,5 @@ public class GoodStoreApplication {
     }
 
     @GetMapping("/")
-    public RedirectView home() { return new RedirectView("/user/index.html"); }
+    public RedirectView home() { return new RedirectView("/user/index.html?v=customer-login"); }
 }

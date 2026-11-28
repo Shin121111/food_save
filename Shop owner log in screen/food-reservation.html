@@ -9,15 +9,17 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="food-reservation.css">
+  <link rel="stylesheet" href="../user/responsive-accessible.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <main class="page-shell">
     <header class="topbar">
       <a class="brand" href="shop-owner-login.html" aria-label="The Good Store home"><span class="brand-mark">g</span><span>the good store</span></a>
-      <div class="topbar-right"><span class="owner-chip"><span class="status-dot"></span> OWNER PORTAL</span><a class="manage-link" href="shop-owner-bookings.html">Bookings</a><a class="manage-link" href="#items-section">Manage food items ↓</a><a class="back-link" href="shop-owner-login.html">← Back to sign in</a></div>
+      <div class="topbar-right"><span class="owner-chip"><span class="status-dot"></span> OWNER PORTAL</span><a class="manage-link" id="owner-booking-link" href="shop-owner-bookings.html">Bookings <span class="owner-booking-badge" id="owner-booking-count" hidden aria-hidden="true"></span></a><a class="manage-link" href="#items-section">Manage food items ↓</a><a class="back-link" id="owner-sign-out" href="shop-owner-login.html">Sign out</a></div>
     </header>
 
-    <section class="content">
+    <section class="content" id="main-content" tabindex="-1">
       <div class="heading">
         <p class="eyebrow">SHARE SOMETHING DELICIOUS</p>
         <h1>Add a food special</h1>
@@ -34,10 +36,10 @@
         <section class="form-section photo-section">
           <div class="section-title"><span class="step">01</span><div><h2>Food photos</h2><p>Show customers what they can look forward to.</p></div></div>
           <label class="upload-area" for="food-photos" id="drop-area">
-            <input id="food-photos" name="photos" type="file" accept="image/*" multiple required>
+            <input id="food-photos" name="photos" type="file" accept="image/*" multiple required aria-describedby="photo-hint photo-error">
             <span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg></span>
             <span class="upload-title">Click to upload <span>or drag and drop</span></span>
-            <span class="upload-hint">JPG, PNG or WEBP · Multiple photos welcome</span>
+            <span class="upload-hint" id="photo-hint">JPG, PNG or WEBP · Multiple photos welcome</span>
           </label>
           <div class="preview-grid" id="preview-grid" aria-live="polite"></div>
           <p class="field-error" id="photo-error" aria-live="polite"></p>
@@ -67,12 +69,28 @@
       <footer>© 2025 The Good Store <span>Made for the people who make it.</span></footer>
     </section>
   </main>
+  <script src="owner-notifications.js?v=1"></script>
   <script>
     const input = document.querySelector('#food-photos');
     const grid = document.querySelector('#preview-grid');
     const dropArea = document.querySelector('#drop-area');
     const photoError = document.querySelector('#photo-error');
     const formMessage = document.querySelector('#form-message');
+    document.querySelector('#owner-sign-out').addEventListener('click', async event => {
+      event.preventDefault();
+      try {
+        const response = await fetch('/api/logout', { method: 'POST' });
+        if (!response.ok) throw new Error('Could not sign out. Please try again.');
+        location.href = 'shop-owner-login.html';
+      } catch (error) { formMessage.textContent = error.message; }
+    });
+    const deadlineInput = document.querySelector('#deadline-time');
+    function validateDeadline(field) {
+      field.setCustomValidity(field.value && new Date(field.value).getTime() <= Date.now()
+        ? 'Please choose a future reservation date and time.' : '');
+      return field.reportValidity();
+    }
+    deadlineInput.addEventListener('input', () => deadlineInput.setCustomValidity(''));
     document.querySelector('#sale-price').addEventListener('input', event => event.currentTarget.setCustomValidity(''));
     const itemsList = document.querySelector('#items-list');
     const itemCount = document.querySelector('#item-count');
@@ -82,7 +100,7 @@
     async function api(url, options = {}) {
       const response = await fetch(url, options);
       if (response.status === 401) { location.href = 'shop-owner-login.html'; throw new Error('Please sign in'); }
-      if (!response.ok) throw new Error('Could not save changes. Check your input and try again.');
+      if (!response.ok) throw new Error('Could not save the item. Check the details and try again.');
       return response.json();
     }
     async function loadItems() { items = await api('/api/owner/items'); renderItems(); }
@@ -157,9 +175,11 @@
         const controls = create('div', 'item-controls');
         const toggle = create('button', `toggle-button${item.soldOut ? ' restore' : ''}`, item.soldOut ? 'Mark available' : 'Mark sold out');
         toggle.type = 'button';
+        toggle.setAttribute('aria-label', `${item.soldOut ? 'Mark available' : 'Mark sold out'}: ${item.name || 'food item'}`);
         toggle.addEventListener('click', async () => { try { await saveItem({ ...item, deadline: item.deadline.slice(0, 16), soldOut: !item.soldOut, photo: undefined }); } catch (error) { formMessage.textContent = error.message; } });
         const edit = create('button', 'edit-button', 'Edit');
         edit.type = 'button';
+        edit.setAttribute('aria-label', `Edit ${item.name || 'food item'}`);
         edit.setAttribute('aria-expanded', 'false');
         const editor = create('form', 'item-editor');
         editor.hidden = true;
@@ -169,6 +189,7 @@
         const qtyInput = create('input'); qtyInput.name = 'quantity'; qtyInput.type = 'number'; qtyInput.min = '0'; qtyInput.value = item.quantity ?? ''; qtyInput.required = true; qtyLabel.append(qtyInput);
         const timeLabel = create('label', '', 'Reservation deadline');
         const timeInput = create('input'); timeInput.name = 'deadline'; timeInput.type = 'datetime-local'; timeInput.value = (item.deadline || '').slice(0, 16); timeInput.required = true; timeLabel.append(timeInput);
+        timeInput.addEventListener('input', () => timeInput.setCustomValidity(''));
         const originalLabel = create('label', '', 'Original price (¥)');
         const originalInput = create('input'); originalInput.name = 'originalPrice'; originalInput.type = 'number'; originalInput.min = '1'; originalInput.step = '1'; originalInput.value = item.originalPrice || ''; originalInput.required = true; originalLabel.append(originalInput);
         const saleLabel = create('label', '', 'Sale price (¥)');
@@ -177,13 +198,14 @@
         const photoLabel = create('label', 'replace-photo', 'Replace photo');
         const photoInput = create('input'); photoInput.type = 'file'; photoInput.accept = 'image/*'; photoLabel.append(photoInput);
         const editorActions = create('div', 'editor-actions');
-        const remove = create('button', 'delete-button', 'Delete item'); remove.type = 'button';
+        const remove = create('button', 'delete-button', 'Delete item'); remove.type = 'button'; remove.setAttribute('aria-label', `Delete ${item.name || 'food item'}`);
         remove.addEventListener('click', async () => { if (!confirm('Delete this food item?')) return; try { await api('/api/owner/items/' + item.id, { method: 'DELETE' }); await loadItems(); } catch (error) { formMessage.textContent = error.message; } });
         const save = create('button', 'save-edit-button', 'Save changes'); save.type = 'submit';
         editorActions.append(remove, save);
         editor.append(nameLabel, qtyLabel, timeLabel, originalLabel, saleLabel, photoLabel, editorActions);
         editor.addEventListener('submit', async event => {
           event.preventDefault();
+          if (!validateDeadline(timeInput)) return;
           item.name = nameInput.value.trim();
           item.quantity = qtyInput.value;
           item.deadline = timeInput.value;
@@ -198,7 +220,7 @@
             formMessage.textContent = 'Food item updated.';
           } catch (error) { formMessage.textContent = error.message; }
         });
-        edit.addEventListener('click', () => { editor.hidden = !editor.hidden; edit.setAttribute('aria-expanded', String(!editor.hidden)); edit.textContent = editor.hidden ? 'Edit' : 'Close'; });
+        edit.addEventListener('click', () => { editor.hidden = !editor.hidden; edit.setAttribute('aria-expanded', String(!editor.hidden)); edit.textContent = editor.hidden ? 'Edit' : 'Close'; edit.setAttribute('aria-label', `${editor.hidden ? 'Edit' : 'Close editor for'} ${item.name || 'food item'}`); });
         controls.append(toggle, edit);
         card.append(image, main, controls, editor);
         itemsList.append(card);
@@ -218,7 +240,7 @@
           URL.revokeObjectURL(url);
           resolve(canvas.toDataURL('image/jpeg', 0.78));
         };
-        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read image')); };
+        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read this image. Please choose another image file.')); };
         image.src = url;
       });
     }
@@ -226,7 +248,7 @@
     document.querySelector('#special-form').addEventListener('submit', async event => {
       event.preventDefault();
       if (!input.files.length) { photoError.textContent = 'Upload at least one food photo to continue.'; input.focus(); return; }
-      if (!document.querySelector('#deadline-time').value) { document.querySelector('#deadline-time').focus(); return; }
+      if (!validateDeadline(deadlineInput)) return;
       const originalPrice = Number(document.querySelector('#original-price').value);
       const salePrice = Number(document.querySelector('#sale-price').value);
       if (!originalPrice || !salePrice) { document.querySelector('#original-price').focus(); return; }
@@ -235,9 +257,12 @@
       const addButton = document.querySelector('.submit-button');
       addButton.disabled = true;
       addButton.textContent = 'Preparing photos…';
+      formMessage.textContent = '';
+      let savedCount = 0;
       try {
         for (const file of input.files) {
           await api('/api/owner/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: document.querySelector('#food-name').value.trim(), quantity: document.querySelector('#quantity').value, originalPrice, salePrice, deadline: document.querySelector('#deadline-time').value, photo: await compressImage(file) }) });
+          savedCount++;
         }
         {
           await loadItems();
@@ -246,13 +271,16 @@
           formMessage.textContent = 'Food item added. You can edit it or mark it sold out below.';
           document.querySelector('#items-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
-      } catch {
-        formMessage.textContent = 'Could not save the photo. Please try another image.';
+      } catch (error) {
+        formMessage.textContent = (savedCount ? `${savedCount} item(s) were saved before the error. Check your list before retrying. ` : '') + (error.message || 'Could not save the item. Please try again.');
       } finally {
         addButton.disabled = false;
         addButton.innerHTML = 'Add food item <span aria-hidden="true">→</span>';
       }
     });
+    window.addEventListener('pageshow', refreshOwnerBookingBadge);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshOwnerBookingBadge(); });
+    setInterval(() => { if (!document.hidden) refreshOwnerBookingBadge(); }, 30000);
     loadItems().catch(error => { formMessage.textContent = error.message; });
   </script>
 </body>

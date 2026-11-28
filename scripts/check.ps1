@@ -74,6 +74,65 @@ Step 'Shop owner can sign in' {
     $fresh = New-Object Microsoft.PowerShell.Commands.WebRequestSession
     $r = Send 'POST' '/api/login' $fresh @{ email = $email; password = $password }
     Assert ($r.shopName) 'No shop name in the answer'
+    Assert ((Send 'GET' '/api/owner/me' $fresh $null).shopName -eq $r.shopName) 'Owner session did not persist'
+    Assert ($null -eq $fresh.Cookies.GetCookies([uri]$base)['gs_owner_remember']) 'Remember Me should be optional'
+} | Out-Null
+
+# Simulate closing the browser by keeping persistent cookies but dropping JSESSIONID.
+$rememberBrowser = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$rememberOwnerCookie = $null
+$rememberCustomerCookie = $null
+Step 'Remember Me saves separate secure account cookies' {
+    $null = Send 'POST' '/api/login' $rememberBrowser @{ email = $email; password = $password; rememberMe = $true }
+    $null = Send 'POST' '/api/customer/register' $rememberBrowser @{ name = 'Remember test'; email = "remember-$stamp@example.com"; password = $password; rememberMe = $true }
+    $cookies = $rememberBrowser.Cookies.GetCookies([uri]$base)
+    $ownerCookie = $cookies['gs_owner_remember']
+    $customerCookie = $cookies['gs_customer_remember']
+    Assert ($null -ne $ownerCookie -and $null -ne $customerCookie) 'Remember cookies were not set'
+    Assert ($ownerCookie.HttpOnly -and $customerCookie.HttpOnly) 'Remember cookies must be HttpOnly'
+    Assert ($ownerCookie.Expires -gt (Get-Date).AddDays(29) -and $customerCookie.Expires -gt (Get-Date).AddDays(29)) 'Remember cookies do not have an expiry'
+    $script:rememberOwnerCookie = $ownerCookie.Value
+    $script:rememberCustomerCookie = $customerCookie.Value
+} | Out-Null
+Step 'Both remembered accounts survive a new browser session' {
+    $script:reopened = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $reopened.Cookies.Add([uri]$base, (New-Object System.Net.Cookie('gs_owner_remember', $rememberOwnerCookie, '/')))
+    $reopened.Cookies.Add([uri]$base, (New-Object System.Net.Cookie('gs_customer_remember', $rememberCustomerCookie, '/')))
+    Assert ((Send 'GET' '/api/owner/me' $reopened $null).shopName) 'Owner session was not restored'
+    Assert ((Send 'GET' '/api/customer/me' $reopened $null).name -eq 'Remember test') 'Customer session was not restored'
+} | Out-Null
+Step 'Signing out revokes only the selected remembered account' {
+    $null = Send 'POST' '/api/logout' $reopened $null
+    Assert ((Send 'GET' '/api/customer/me' $reopened $null).name -eq 'Remember test') 'Owner sign-out affected the customer'
+    $stale = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $stale.Cookies.Add([uri]$base, (New-Object System.Net.Cookie('gs_owner_remember', $rememberOwnerCookie, '/')))
+    $unauthorized = $false
+    try { $null = Send 'GET' '/api/owner/me' $stale $null } catch { $unauthorized = [int]$_.Exception.Response.StatusCode -eq 401 }
+    Assert $unauthorized 'A signed-out owner token still works'
+    $null = Send 'POST' '/api/customer/logout' $reopened $null
+    $stale = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $stale.Cookies.Add([uri]$base, (New-Object System.Net.Cookie('gs_customer_remember', $rememberCustomerCookie, '/')))
+    $unauthorized = $false
+    try { $null = Send 'GET' '/api/customer/me' $stale $null } catch { $unauthorized = [int]$_.Exception.Response.StatusCode -eq 401 }
+    Assert $unauthorized 'A signed-out customer token still works'
+} | Out-Null
+Step 'Account types cannot use each other''s remembered access' {
+    $onlyCustomer = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $null = Send 'POST' '/api/customer/login' $onlyCustomer @{ email = "remember-$stamp@example.com"; password = $password; rememberMe = $true }
+    $unauthorized = $false
+    try { $null = Send 'GET' '/api/owner/me' $onlyCustomer $null } catch { $unauthorized = [int]$_.Exception.Response.StatusCode -eq 401 }
+    Assert $unauthorized 'Customer access granted owner permissions'
+    $null = Send 'POST' '/api/customer/logout' $onlyCustomer $null
+    $onlyOwner = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $null = Send 'POST' '/api/login' $onlyOwner @{ email = $email; password = $password; rememberMe = $true }
+    $unauthorized = $false
+    try { $null = Send 'GET' '/api/customer/me' $onlyOwner $null } catch { $unauthorized = [int]$_.Exception.Response.StatusCode -eq 401 }
+    Assert $unauthorized 'Owner access granted customer permissions'
+    $null = Send 'POST' '/api/logout' $onlyOwner $null
+} | Out-Null
+Step 'A new shop has no unread booking notifications' {
+    $notes = @(Send 'GET' '/api/owner/bookings/notifications' $owner $null) | Where-Object { $null -ne $_ }
+    Assert (@($notes).Count -eq 0) 'Unexpected owner notification before any booking'
 } | Out-Null
 
 # Smallest valid JPEG header; the server only checks the first two bytes.
@@ -94,6 +153,10 @@ Step 'Customer books 2 of the item' {
     Assert ($r.totalPrice -eq 1200) "Total price is $($r.totalPrice), expected 1200"
     "booking id: $($r.id), total: $($r.totalPrice)"
 } | Out-Null
+Step 'Owner receives the new booking notification' {
+    $notes = @(Send 'GET' '/api/owner/bookings/notifications' $owner $null) | Where-Object { $null -ne $_ }
+    Assert (@($notes).Count -eq 1) 'Expected one unread booking for the shop owner'
+} | Out-Null
 Step 'Stock went down from 5 to 3' {
     $mine = @(Send 'GET' '/api/owner/items' $owner $null) | Where-Object { $_.id -eq $itemId }
     Assert ($mine.quantity -eq 3) "Quantity is $($mine.quantity), expected 3"
@@ -108,13 +171,129 @@ Step 'Owner sees the booking' {
     Assert ($list.Count -ge 1) 'Owner booking list is empty'
     Set-Variable -Name bookingId -Value $list[0].id -Scope Script
 } | Out-Null
+Step 'A new booking does not count as an unread status update' {
+    $notes = @(Send 'GET' '/api/my-bookings/notifications' $customer $null) | Where-Object { $null -ne $_ }
+    Assert (@($notes).Count -eq 0) 'A booking without a status update showed a notification'
+} | Out-Null
 Step 'Owner marks the booking as picked up' {
     Send 'POST' "/api/owner/bookings/$bookingId/pickup" $owner $null | Out-Null
     $status = (@(Send 'GET' '/api/owner/bookings' $owner $null) | Where-Object { $_.id -eq $bookingId }).status
     Assert ($status -eq 'PICKED_UP') "Status is $status, expected PICKED_UP"
 } | Out-Null
+Step 'Unread notifications count new status changes without duplicates' {
+    $first = @(Send 'GET' '/api/my-bookings/notifications' $customer $null) | Where-Object { $null -ne $_ }
+    Assert (@($first).Count -eq 1) 'Expected one unread update after pickup'
+    $firstId = @($first)[0].id
+    Send 'POST' "/api/owner/bookings/$bookingId/pickup" $owner $null | Out-Null
+    $stillOne = @(Send 'GET' '/api/my-bookings/notifications' $customer $null) | Where-Object { $null -ne $_ }
+    Assert (@($stillOne).Count -eq 1) 'Repeated pickup made a duplicate notification'
+    $second = Send 'POST' '/api/bookings' $customer @{ itemId = $itemId; quantity = 1; customerName = 'Self Test'; customerEmail = 'customer@example.com'; customerPhone = '0912345678' }
+    Send 'POST' "/api/owner/bookings/$($second.id)/pickup" $owner $null | Out-Null
+    $both = @(Send 'GET' '/api/my-bookings/notifications' $customer $null) | Where-Object { $null -ne $_ }
+    Assert (@($both).Count -eq 2) 'Expected two unread status updates'
+    $stranger = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    Send 'POST' '/api/my-bookings/notifications/read' $stranger @{ ids = @($firstId) } | Out-Null
+    $afterStranger = @(Send 'GET' '/api/my-bookings/notifications' $customer $null) | Where-Object { $null -ne $_ }
+    Assert (@($afterStranger).Count -eq 2) 'Another session marked this customer update as read'
+    Send 'POST' '/api/my-bookings/notifications/read' $customer @{ ids = @($firstId) } | Out-Null
+    $remaining = @(Send 'GET' '/api/my-bookings/notifications' $customer $null) | Where-Object { $null -ne $_ }
+    Assert (@($remaining).Count -eq 1 -and @($remaining)[0].bookingId -eq $second.id) 'An update that was not viewed was incorrectly marked read'
+    Send 'POST' '/api/my-bookings/notifications/read' $customer @{ ids = @(@($remaining)[0].id) } | Out-Null
+    $none = @(Send 'GET' '/api/my-bookings/notifications' $customer $null) | Where-Object { $null -ne $_ }
+    Assert (@($none).Count -eq 0) 'Viewed updates remained unread'
+} | Out-Null
+Step 'Owner notifications count bookings and remain private to each shop' {
+    $notes = @(Send 'GET' '/api/owner/bookings/notifications' $owner $null) | Where-Object { $null -ne $_ }
+    Assert (@($notes).Count -eq 2) 'Expected two unread bookings for the owner'
+    $firstId = @($notes)[0].id
+    $otherOwner = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    Send 'POST' '/api/register' $otherOwner @{ shopName = "Other test shop $stamp"; email = "other-shop-$stamp@example.com"; password = $password } | Out-Null
+    $otherNotes = @(Send 'GET' '/api/owner/bookings/notifications' $otherOwner $null) | Where-Object { $null -ne $_ }
+    Assert (@($otherNotes).Count -eq 0) 'Another shop can see these booking notifications'
+    Send 'POST' '/api/owner/bookings/notifications/read' $otherOwner @{ ids = @($firstId) } | Out-Null
+    $unchanged = @(Send 'GET' '/api/owner/bookings/notifications' $owner $null) | Where-Object { $null -ne $_ }
+    Assert (@($unchanged).Count -eq 2) 'Another shop marked a booking notification as read'
+    Send 'POST' '/api/owner/bookings/notifications/read' $owner @{ ids = @($firstId) } | Out-Null
+    $remaining = @(Send 'GET' '/api/owner/bookings/notifications' $owner $null) | Where-Object { $null -ne $_ }
+    Assert (@($remaining).Count -eq 1) 'Marking one notification read did not preserve the other'
+    $freshOwner = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    Send 'POST' '/api/login' $freshOwner @{ email = $email; password = $password } | Out-Null
+    $afterLogin = @(Send 'GET' '/api/owner/bookings/notifications' $freshOwner $null) | Where-Object { $null -ne $_ }
+    Assert (@($afterLogin).Count -eq 1 -and @($afterLogin)[0].id -eq @($remaining)[0].id) 'Owner read status did not persist after signing in'
+    Send 'POST' '/api/owner/bookings/notifications/read' $freshOwner @{ ids = @(@($afterLogin)[0].id) } | Out-Null
+    $none = @(Send 'GET' '/api/owner/bookings/notifications' $owner $null) | Where-Object { $null -ne $_ }
+    Assert (@($none).Count -eq 0) 'Owner notifications did not clear after viewing'
+    $bookings = @(Send 'GET' '/api/owner/bookings' $owner $null)
+    Assert (@($bookings | Where-Object { $_.id -eq $bookingId }).Count -eq 1) 'Marking a notification read removed its booking'
+} | Out-Null
+Step 'Customer history keeps the picked-up booking and details' {
+    $history = @(Send 'GET' '/api/my-bookings' $customer $null) | Where-Object { $_.id -eq $bookingId }
+    Assert ($null -ne $history) 'Picked-up booking is missing from customer history'
+    Assert ($history.status -eq 'PICKED_UP') 'Customer history did not show the picked-up status'
+    Assert ($history.foodName -eq "Self-test bread $stamp") 'Product name is missing'
+    Assert ($history.shopName -eq "Self-test shop $stamp") 'Shop name is missing'
+    Assert ($history.quantity -eq 2 -and $history.salePrice -eq 600 -and $history.totalPrice -eq 1200) 'Quantity or saved price is wrong'
+    Assert ($null -ne $history.bookedAt) 'Order date is missing'
+} | Out-Null
+Step 'Owner sign-in and sign-out preserve guest history in the same browser' {
+    Send 'POST' '/api/login' $customer @{ email = $email; password = $password } | Out-Null
+    $ownerList = @(Send 'GET' '/api/owner/bookings' $customer $null) | Where-Object { $_.id -eq $bookingId }
+    Assert ($ownerList.status -eq 'PICKED_UP') 'Owner cannot see the completed status in the same browser'
+    $history = @(Send 'GET' '/api/my-bookings' $customer $null) | Where-Object { $_.id -eq $bookingId }
+    Assert ($history.status -eq 'PICKED_UP') 'Owner sign-in lost the customer history'
+    Send 'POST' '/api/logout' $customer $null | Out-Null
+    $history = @(Send 'GET' '/api/my-bookings' $customer $null) | Where-Object { $_.id -eq $bookingId }
+    Assert ($history.status -eq 'PICKED_UP') 'Owner sign-out lost the customer history'
+} | Out-Null
+Step 'Customer account keeps history after signing in again' {
+    $customerEmail = "customer-$stamp@example.com"
+    Send 'POST' '/api/customer/register' $customer @{ name = 'Self Test'; email = $customerEmail; password = $password } | Out-Null
+    Send 'POST' '/api/login' $customer @{ email = $email; password = $password } | Out-Null
+    $history = @(Send 'GET' '/api/my-bookings' $customer $null) | Where-Object { $_.id -eq $bookingId }
+    Assert ($history.status -eq 'PICKED_UP') 'Owner sign-in lost the customer account history'
+    Send 'POST' '/api/logout' $customer $null | Out-Null
+    $history = @(Send 'GET' '/api/my-bookings' $customer $null) | Where-Object { $_.id -eq $bookingId }
+    Assert ($history.status -eq 'PICKED_UP') 'Owner sign-out lost the customer account history'
+    $fresh = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    Send 'POST' '/api/customer/login' $fresh @{ email = $customerEmail; password = $password } | Out-Null
+    $history = @(Send 'GET' '/api/my-bookings' $fresh $null) | Where-Object { $_.id -eq $bookingId }
+    Assert ($history.status -eq 'PICKED_UP') 'Customer login did not restore completed history'
+    $notes = @(Send 'GET' '/api/my-bookings/notifications' $fresh $null) | Where-Object { $null -ne $_ }
+    Assert (@($notes).Count -eq 0) 'Read notifications reappeared after signing in again'
+} | Out-Null
+Step 'Account notifications persist across sign-ins and remain private' {
+    $accountBooking = Send 'POST' '/api/bookings' $customer @{ itemId = $itemId; quantity = 1; customerName = 'Self Test'; customerEmail = "customer-$stamp@example.com"; customerPhone = '0912345678' }
+    $ownerNotes = @(Send 'GET' '/api/owner/bookings/notifications' $owner $null) | Where-Object { $null -ne $_ }
+    Assert (@($ownerNotes).Count -eq 1 -and @($ownerNotes)[0].bookingId -eq $accountBooking.id) 'A later booking did not create a new owner notification'
+    Send 'POST' "/api/owner/bookings/$($accountBooking.id)/pickup" $owner $null | Out-Null
+    $notes = @(Send 'GET' '/api/my-bookings/notifications' $customer $null) | Where-Object { $null -ne $_ }
+    Assert (@($notes).Count -eq 1) 'Expected one unread account update'
+    $notificationId = @($notes)[0].id
+    $other = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    Send 'POST' '/api/customer/register' $other @{ name = 'Other Test Customer'; email = "other-$stamp@example.com"; password = $password } | Out-Null
+    $otherNotes = @(Send 'GET' '/api/my-bookings/notifications' $other $null) | Where-Object { $null -ne $_ }
+    Assert (@($otherNotes).Count -eq 0) 'Another customer can see this update'
+    Send 'POST' '/api/my-bookings/notifications/read' $other @{ ids = @($notificationId) } | Out-Null
+    Send 'POST' '/api/customer/logout' $customer $null | Out-Null
+    $fresh = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    Send 'POST' '/api/customer/login' $fresh @{ email = "customer-$stamp@example.com"; password = $password } | Out-Null
+    $stillUnread = @(Send 'GET' '/api/my-bookings/notifications' $fresh $null) | Where-Object { $null -ne $_ }
+    Assert (@($stillUnread).Count -eq 1 -and @($stillUnread)[0].id -eq $notificationId) 'Unread update was lost or marked read by another customer'
+    Send 'POST' '/api/my-bookings/notifications/read' $fresh @{ ids = @($notificationId) } | Out-Null
+    Send 'POST' '/api/customer/logout' $fresh $null | Out-Null
+    Send 'POST' '/api/customer/login' $fresh @{ email = "customer-$stamp@example.com"; password = $password } | Out-Null
+    $afterRead = @(Send 'GET' '/api/my-bookings/notifications' $fresh $null) | Where-Object { $null -ne $_ }
+    Assert (@($afterRead).Count -eq 0) 'Read update reappeared after signing in'
+    $history = @(Send 'GET' '/api/my-bookings' $fresh $null) | Where-Object { $_.id -eq $accountBooking.id }
+    Assert ($history.status -eq 'PICKED_UP') 'Marking an update read removed its booking'
+    Send 'POST' '/api/customer/login' $customer @{ email = "customer-$stamp@example.com"; password = $password } | Out-Null
+} | Out-Null
 Step 'Owner deletes the test item (cleanup)' {
     Send 'DELETE' "/api/owner/items/$itemId" $owner $null | Out-Null
+} | Out-Null
+Step 'Completed booking stays visible after the item is removed' {
+    $history = @(Send 'GET' '/api/my-bookings' $customer $null) | Where-Object { $_.id -eq $bookingId }
+    Assert ($history.status -eq 'PICKED_UP') 'Completed booking disappeared after item removal'
 } | Out-Null
 
 Write-Host ''

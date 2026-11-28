@@ -11,16 +11,18 @@
   <link rel="stylesheet" href="user.css">
   <link rel="stylesheet" href="prices.css">
   <link rel="stylesheet" href="booking-login.css">
+  <link rel="stylesheet" href="responsive-accessible.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="site-shell">
     <header class="site-header">
-      <a class="brand" href="index.html"><span class="brand-mark">g</span><span>the good store</span></a>
-      <nav aria-label="Main navigation"><a class="nav-active" href="index.html">Find food</a><a href="bookings.html">My bookings <span class="booking-count" id="booking-count">0</span></a></nav>
+      <a class="brand" href="index.html?v=customer-login"><span class="brand-mark">g</span><span>the good store</span></a>
+      <nav aria-label="Main navigation"><a class="nav-active" href="index.html?v=customer-login">Find food</a><a href="bookings.html?v=customer-login" id="booking-link">My bookings <span class="booking-count" id="booking-count" hidden aria-hidden="true"></span></a><a href="login.html?v=customer-login" id="customer-account">Sign in</a></nav>
       <a class="owner-link" href="../Shop%20owner%20log%20in%20screen/shop-owner-login.html">Shop owner <span>→</span></a>
     </header>
 
-    <main>
+    <main id="main-content" tabindex="-1">
       <section class="hero">
         <div class="hero-copy"><p class="eyebrow">GOOD FOOD, GOOD NEIGHBORS</p><h1>A little something<br>to look forward to.</h1><p>Discover fresh, local food specials and reserve yours before they’re gone.</p></div>
         <div class="hero-art" aria-hidden="true"><div class="hero-sun"></div><div class="hero-plate"><span>🥐</span><span>🍓</span><span>🥖</span></div><span class="hero-leaf leaf-a">✳</span><span class="hero-leaf leaf-b">✳</span><div class="hero-note">made fresh<br>near you</div></div>
@@ -33,14 +35,14 @@
         <div class="food-grid" id="food-grid" aria-live="polite"></div>
       </section>
     </main>
-    <footer class="site-footer"><a class="brand" href="index.html"><span class="brand-mark">g</span><span>the good store</span></a><span>Good things are better shared.</span><span>© 2025 The Good Store</span></footer>
+    <footer class="site-footer"><a class="brand" href="index.html?v=customer-login"><span class="brand-mark">g</span><span>the good store</span></a><span>Good things are better shared.</span><span>© 2025 The Good Store</span></footer>
   </div>
 
-  <dialog class="booking-dialog" id="booking-dialog">
+  <dialog class="booking-dialog" id="booking-dialog" aria-labelledby="booking-dialog-title">
     <form method="dialog" class="dialog-close-form"><button class="dialog-close" aria-label="Close">×</button></form>
     <section id="booking-checkout">
       <p class="eyebrow">CHECK YOUR DETAILS</p>
-      <h2>Complete your booking</h2>
+      <h2 id="booking-dialog-title">Complete your booking</h2>
       <p class="dialog-copy">Your contact details help the shop prepare your reservation.</p>
       <div class="order-review" aria-live="polite">
         <span class="review-label">YOUR RESERVATION</span>
@@ -55,10 +57,11 @@
       </form>
     </section>
     <section id="booking-success" hidden>
-      <div class="dialog-mark">✓</div><p class="eyebrow">YOU’RE ALL SET</p><h2>Reservation requested</h2><p class="dialog-copy" id="booking-confirmation"></p><a class="dialog-link" href="bookings.html">View my bookings →</a>
+      <div class="dialog-mark">✓</div><p class="eyebrow">YOU’RE ALL SET</p><h2 id="booking-success-title" tabindex="-1">Reservation requested</h2><p class="dialog-copy" id="booking-confirmation"></p><a class="dialog-link" href="bookings.html">View my bookings →</a>
     </section>
   </dialog>
 
+  <script src="booking-notifications.js?v=1"></script>
   <script>
     // These names are shared with the shop-owner page.
     const FOOD_ITEMS_KEY = 'good-store-food-items-v1';
@@ -68,6 +71,17 @@
     const sourceNotice = document.querySelector('#source-notice');
     const bookingDialog = document.querySelector('#booking-dialog');
     const customerDetailsForm = document.querySelector('#customer-details-form');
+    fetch('/api/customer/me').then(response => response.ok ? response.json() : null).then(customer => {
+      if (customer) {
+        const link = document.querySelector('#customer-account');
+        link.textContent = 'My account';
+        link.href = 'account.html';
+        document.querySelector('#customer-name').value = customer.name;
+        document.querySelector('#customer-email').value = customer.email;
+        customerDetailsForm.dataset.name = customer.name;
+        customerDetailsForm.dataset.email = customer.email;
+      }
+    }).catch(() => {});
     let selectedBooking = null;
 
     // Demo food appears when no shop-owner items have been saved yet.
@@ -174,7 +188,7 @@
         foodGrid.append(card);
       });
 
-      try { const response = await fetch('/api/my-bookings'); document.querySelector('#booking-count').textContent = String((await response.json()).length); } catch (error) { /* Count is optional. */ }
+      await refreshBookingBadge();
     }
 
     function formatYen(value) {
@@ -186,10 +200,13 @@
       selectedBooking = { item, quantity, salePrice, totalPrice: salePrice * quantity };
       document.querySelector('#booking-checkout').hidden = false;
       document.querySelector('#booking-success').hidden = true;
+      bookingDialog.setAttribute('aria-labelledby', 'booking-dialog-title');
       document.querySelector('#review-product').textContent = item.name || 'Food special';
       document.querySelector('#review-quantity').textContent = `Quantity: ${quantity}`;
       document.querySelector('#review-total').textContent = salePrice ? `Total: ${formatYen(salePrice * quantity)}` : 'Total: price not set';
       customerDetailsForm.reset();
+      if (customerDetailsForm.dataset.name) document.querySelector('#customer-name').value = customerDetailsForm.dataset.name;
+      if (customerDetailsForm.dataset.email) document.querySelector('#customer-email').value = customerDetailsForm.dataset.email;
       bookingDialog.showModal();
     }
 
@@ -215,10 +232,12 @@
         const response = await fetch('/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itemId: item.id, quantity, customerName: customer.name, customerEmail: customer.email, customerPhone: customer.phone }) });
         if (!response.ok) throw new Error('The item may be sold out or the deadline has passed. Please refresh and try again.');
         const saved = await response.json();
-        document.querySelector('#booking-count').textContent = String((await (await fetch('/api/my-bookings')).json()).length);
+        await refreshBookingBadge();
         document.querySelector('#booking-confirmation').textContent = `Thanks, ${booking.customerName}. Booking #${saved.id} is confirmed for ${quantity} × ${booking.foodName} (${formatYen(saved.totalPrice)}).`;
         document.querySelector('#booking-checkout').hidden = true;
         document.querySelector('#booking-success').hidden = false;
+        bookingDialog.setAttribute('aria-labelledby', 'booking-success-title');
+        document.querySelector('#booking-success-title').focus();
       } catch (error) {
         window.alert(error.message || 'The booking could not be saved. Please try again.');
       }
@@ -234,6 +253,9 @@
       });
     });
 
+    window.addEventListener('pageshow', refreshBookingBadge);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBookingBadge(); });
+    setInterval(() => { if (!document.hidden) refreshBookingBadge(); }, 30000);
     renderFoodItems();
   </script>
 </body>

@@ -7,6 +7,8 @@ body { min-height: 100vh; margin: 0; background: #f5f3ef; color: var(--ink); fon
 .brand-mark { display: grid; place-items: center; width: 29px; height: 29px; padding: 0 3px 4px 0; border-radius: 50%; background: var(--green); color: #fff; font: italic 23px/1 'Playfair Display', Georgia, serif; }
 .topbar-right { display: flex; align-items: center; gap: 28px; }
 .manage-link { color: #607963; font-size: 10px; font-weight: 700; text-decoration: none; }.manage-link:hover { text-decoration: underline; }
+.owner-booking-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 6px; padding: 0 5px; border-radius: 10px; background: #eef2eb; color: #496b54; font-size: 11px; font-weight: 700; }
+.owner-booking-badge[hidden] { display: none; }
 .owner-chip { display: flex; align-items: center; gap: 7px; color: #718174; font-size: 9px; font-weight: 700; letter-spacing: 1.4px; }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #8ba17f; }
 .back-link { color: #78857b; font-size: 11px; text-decoration: none; }.back-link:hover { color: var(--green); }

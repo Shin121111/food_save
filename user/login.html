@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f3ef">
+  <title>Customer sign in · The Good Store</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../Shop%20owner%20log%20in%20screen/shop-owner-login.css">
+  <link rel="stylesheet" href="customer-login.css">
+  <link rel="stylesheet" href="responsive-accessible.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to sign in</a>
+  <main class="login-layout">
+    <section class="brand-panel" aria-label="The Good Store">
+      <div class="brand-top"><a class="brand" href="index.html?v=customer-login"><span class="brand-mark" aria-hidden="true">g</span><span>the good store</span></a><span class="owner-label"><span class="status-dot"></span> CUSTOMER ACCOUNT</span></div>
+      <div class="brand-copy"><p class="eyebrow">GOOD FOOD, GOOD NEIGHBORS</p><h1>A little good<br>goes a long way.</h1><p class="intro">Discover local food, save your favorite finds, and keep your reservations close at hand.</p></div>
+      <div class="store-art" aria-hidden="true"><div class="sun"></div><div class="plant plant-left"><i></i><i></i><i></i><b></b></div><div class="plant plant-right"><i></i><i></i><i></i><b></b></div><div class="shelf shelf-one"></div><div class="shelf shelf-two"></div><div class="jar jar-one"><span></span></div><div class="jar jar-two"><span></span></div><div class="jar jar-three"><span></span></div><div class="vase"><span></span></div><div class="book book-one"></div><div class="book book-two"></div><div class="art-note">Good food,<br>better together.</div></div>
+      <div class="brand-footer"><span>MADE FOR GOOD FOOD AND GOOD PEOPLE</span><span>01 — 03</span></div>
+    </section>
+    <section class="form-panel" id="main-content" tabindex="-1">
+      <a class="mobile-brand customer-mobile-brand" href="index.html?v=customer-login"><span class="brand-mark" aria-hidden="true">g</span> the good store</a>
+      <div class="form-wrap">
+        <div class="welcome-icon" aria-hidden="true">✳</div>
+        <p class="eyebrow" id="form-eyebrow">WELCOME BACK</p>
+        <h2 id="form-title" aria-live="polite">Sign in to your<br>account.</h2>
+        <p class="form-intro" id="form-description">Your next favorite find is waiting.</p>
+        <form id="customer-login-form">
+          <label for="email">Email address</label>
+          <div class="input-wrap customer-input"><input id="email" name="email" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com" required></div>
+          <label for="password">Password</label>
+          <div class="input-wrap customer-input"><input id="password" name="password" type="password" maxlength="128" autocomplete="current-password" placeholder="Enter your password" required><button class="show-password" id="show-password" type="button" aria-label="Show password">SHOW</button></div>
+          <label class="remember"><input type="checkbox" name="rememberMe"><span class="checkmark" aria-hidden="true"></span> Remember me</label>
+          <p class="login-message" id="login-message" role="alert"></p>
+          <button class="submit-button" id="submit-button" type="submit">Sign in <span aria-hidden="true">→</span></button>
+        </form>
+        <form id="customer-register-form" hidden>
+          <label for="register-name">Full name</label><div class="input-wrap customer-input"><input id="register-name" name="name" type="text" maxlength="150" autocomplete="name" placeholder="Your name" required></div>
+          <label for="register-email">Email address</label><div class="input-wrap customer-input"><input id="register-email" name="email" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com" required></div>
+          <label for="register-password">Password</label><div class="input-wrap customer-input"><input id="register-password" name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Enter your password" required><button class="show-password" type="button" aria-label="Show password">SHOW</button></div>
+          <p class="password-hint">Use at least 10 characters.</p>
+          <label class="remember"><input type="checkbox" name="rememberMe"><span class="checkmark" aria-hidden="true"></span> Remember me</label>
+          <p class="login-message" role="alert"></p>
+          <button class="submit-button" type="submit">Create account <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="account-toggle"><span id="toggle-prompt">New here?</span> <button id="toggle-mode" type="button">Create an account</button></p>
+        <a class="browse-link" href="index.html?v=customer-login">← Continue browsing</a>
+      </div>
+      <footer class="form-footer"><span>© 2025 The Good Store</span><a href="../Shop%20owner%20log%20in%20screen/shop-owner-login.html">Shop owner sign in</a></footer>
+    </section>
+  </main>
+  <script src="customer-login.js?v=remember-me-redirect"></script>
+</body>
+</html>

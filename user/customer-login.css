@@ -1,0 +1,8 @@
+.customer-input input { padding-left: 14px; }
+.customer-mobile-brand { text-decoration: none; }
+.password-hint { margin: -12px 0 16px; color: #87948a; font-size: 10px; }
+.login-message { margin: 0 0 12px; color: #a65345; font-size: 11px; line-height: 1.5; }
+.login-message:empty { display: none; }
+.account-toggle { margin: 24px 0 0; color: #87948a; text-align: center; font-size: 11px; }
+.account-toggle button { padding: 4px; border: 0; background: none; color: #496b54; font: 700 11px 'DM Sans', sans-serif; cursor: pointer; }
+.browse-link { display: block; margin-top: 19px; color: #788b7b; text-align: center; text-decoration: none; font-size: 10px; }

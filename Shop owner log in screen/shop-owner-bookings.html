@@ -10,15 +10,17 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="food-reservation.css">
   <link rel="stylesheet" href="shop-owner-bookings.css">
+  <link rel="stylesheet" href="../user/responsive-accessible.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <main class="page-shell">
     <header class="topbar">
       <a class="brand" href="food-reservation.html" aria-label="The Good Store owner home"><span class="brand-mark">g</span><span>the good store</span></a>
-      <div class="topbar-right"><span class="owner-chip"><span class="status-dot"></span> OWNER PORTAL</span><a class="manage-link" href="food-reservation.html">Food items</a><a class="back-link" id="sign-out" href="shop-owner-login.html">Sign out</a></div>
+      <div class="topbar-right"><span class="owner-chip"><span class="status-dot"></span> OWNER PORTAL</span><a class="manage-link" href="food-reservation.html">Food items</a><a class="manage-link" id="owner-booking-link" href="shop-owner-bookings.html" aria-current="page">Bookings <span class="owner-booking-badge" id="owner-booking-count" hidden aria-hidden="true"></span></a><a class="back-link" id="sign-out" href="shop-owner-login.html">Sign out</a></div>
     </header>
 
-    <section class="owner-bookings-content">
+    <section class="owner-bookings-content" id="main-content" tabindex="-1">
       <div class="bookings-page-heading">
         <div><p class="eyebrow">YOUR SHOP ORDERS</p><h1>Bookings</h1><p class="page-intro">See what customers have reserved and mark orders when they’re picked up.</p></div>
         <div class="shop-badge"><span class="status-dot"></span> THE GOOD STORE</div>
@@ -37,6 +39,7 @@
     </section>
   </main>
 
+  <script src="owner-notifications.js?v=1"></script>
   <script>
     // In a real app, get this ID from the signed-in shop owner's account.
     const CURRENT_SHOP_ID = 'good-store-001';
@@ -52,7 +55,7 @@
     ];
 
     const bookingList = document.querySelector('#booking-list');
-    document.querySelector('#sign-out').addEventListener('click', async event => { event.preventDefault(); await fetch('/api/logout', { method: 'POST' }); location.href = 'shop-owner-login.html'; });
+    document.querySelector('#sign-out').addEventListener('click', async event => { event.preventDefault(); try { const response = await fetch('/api/logout', { method: 'POST' }); if (!response.ok) throw new Error(); location.href = 'shop-owner-login.html'; } catch (error) { alert('Could not sign out. Please try again.'); } });
 
     function createElement(tag, className, text) {
       const element = document.createElement(tag);
@@ -126,6 +129,7 @@
         const actionArea = createElement('div', 'booking-action');
         const button = createElement('button', `pickup-button${isPickedUp ? ' is-done' : ''}`, isPickedUp ? '✓ Picked up' : 'Mark as picked up');
         button.type = 'button';
+        button.setAttribute('aria-label', `${isPickedUp ? 'Picked up' : 'Mark as picked up'}: booking ${booking.id} for ${booking.customerName}`);
         button.disabled = isPickedUp;
         button.addEventListener('click', () => markAsPickedUp(booking.id));
         actionArea.append(button);
@@ -134,16 +138,37 @@
       });
     }
 
+    let loadingBookings = false;
     async function refreshBookings() {
+      if (loadingBookings || document.hidden) return;
+      loadingBookings = true;
       try {
-        const response = await fetch('/api/owner/bookings');
+        let notifications = null;
+        try { notifications = await getOwnerUnreadNotifications(); showOwnerUnreadCount(notifications.length); }
+        catch (error) { /* Booking history can still load if notifications fail. */ }
+        const response = await fetch('/api/owner/bookings', { cache: 'no-store' });
         if (response.status === 401) { location.href = 'shop-owner-login.html'; return; }
         if (!response.ok) throw new Error();
         allBookings = (await response.json()).map(booking => ({ ...booking, status: booking.status === 'PICKED_UP' ? 'picked-up' : 'waiting' }));
         renderBookings();
+        // Mark only the notifications whose bookings are now displayed.
+        if (notifications && !document.hidden) {
+          const shownIds = new Set(allBookings.map(booking => String(booking.id)));
+          const ids = notifications.filter(note => shownIds.has(String(note.bookingId))).map(note => note.id);
+          if (ids.length) {
+            try {
+              const readResponse = await fetch('/api/owner/bookings/notifications/read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+              if (!readResponse.ok) throw new Error('Could not mark notifications read');
+            } catch (error) { return; } // Keep the bookings and unread badge visible.
+          }
+          await refreshOwnerBookingBadge();
+        }
       } catch (error) { bookingList.textContent = 'Could not load bookings. Please try again later.'; }
+      finally { loadingBookings = false; }
     }
-    refreshBookings();
+    window.addEventListener('pageshow', refreshBookings);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBookings(); });
+    setInterval(() => { if (!document.hidden) refreshBookings(); }, 30000);
   </script>
 </body>
 </html>
