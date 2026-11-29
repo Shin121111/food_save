@@ -71,11 +71,12 @@
     </section>
   </main>
   <script>
+    const fromApp = new URLSearchParams(location.search).get('from') === 'app';
     // A remembered owner may already be signed in when this page opens.
     async function checkOwnerSession() {
       try {
         const response = await fetch('/api/owner/me', { cache: 'no-store' });
-        if (response.ok) location.replace('food-reservation.html');
+        if (response.ok) location.replace(fromApp ? '../user/app/index.html?role=owner' : 'food-reservation.html');
       } catch (error) { /* Leave the sign-in form available if the server is unreachable. */ }
     }
     window.addEventListener('pageshow', checkOwnerSession);
@@ -95,7 +96,7 @@
       try {
         const response = await fetch(registering ? '/api/register' : '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         if (!response.ok) throw new Error(registering ? 'Could not create account. Use a valid email and a password of at least 10 characters.' : 'Email or password is incorrect.');
-        location.href = 'food-reservation.html';
+        location.href = fromApp ? '../user/app/index.html?role=owner' : 'food-reservation.html';
       } catch (error) { message.textContent = error.message; }
     });
     document.querySelector('.show-password').addEventListener('click', function () {

@@ -62,7 +62,7 @@ public class RememberMeService {
         if (value == null || value.length() > 128) return;
         String sql = role.equals("OWNER")
             ? "SELECT t.principal_id FROM gs_remember_tokens t JOIN gs_shops s ON s.id=t.principal_id WHERE t.token_hash=? AND t.role=? AND t.expires_at>CURRENT_TIMESTAMP"
-            : "SELECT t.principal_id FROM gs_remember_tokens t JOIN gs_customers c ON c.id=t.principal_id WHERE t.token_hash=? AND t.role=? AND t.expires_at>CURRENT_TIMESTAMP";
+            : "SELECT t.principal_id FROM gs_remember_tokens t JOIN gs_customers c ON c.id=t.principal_id WHERE t.token_hash=? AND t.role=? AND t.expires_at>CURRENT_TIMESTAMP AND NOT EXISTS (SELECT 1 FROM gs_owners o WHERE o.email=c.email)";
         List<Long> ids = db.query(sql, (rs, row) -> rs.getLong(1), hash(value), role);
         if (!ids.isEmpty()) request.getSession(true).setAttribute(attribute, ids.get(0));
     }

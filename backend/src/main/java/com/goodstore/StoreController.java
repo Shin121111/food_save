@@ -62,6 +62,7 @@ public class StoreController {
         String name = required(input, "shopName", 150), email = required(input, "email", 254).toLowerCase(), password = required(input, "password", 128);
         if (!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$") || password.length() < 10) throw bad("Enter a valid email and a password of at least 10 characters");
         if (!db.queryForList("SELECT id FROM gs_owners WHERE email = ?", email).isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
+        if (!db.queryForList("SELECT id FROM gs_customers WHERE email = ?", email).isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
         long id = insert("INSERT INTO gs_shops(name) VALUES (?)", name);
         insert("INSERT INTO gs_owners(shop_id,email,password_hash) VALUES (?,?,?)", id, email, newHash(password));
         HttpSession session = request.getSession(true); request.changeSessionId(); session.setAttribute("shopId", id);
@@ -90,6 +91,7 @@ public class StoreController {
         String name = required(input, "name", 150), email = required(input, "email", 254).toLowerCase(java.util.Locale.ROOT), password = required(input, "password", 128);
         if (!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$") || password.length() < 10) throw bad("Enter a valid email and a password of at least 10 characters");
         if (!db.queryForList("SELECT id FROM gs_customers WHERE email=?", email).isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
+        if (!db.queryForList("SELECT id FROM gs_owners WHERE email=?", email).isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
         long id = insert("INSERT INTO gs_customers(name,email,password_hash) VALUES (?,?,?)", name, email, newHash(password));
         HttpSession session = request.getSession(true);
         request.changeSessionId();
@@ -101,7 +103,7 @@ public class StoreController {
     @PostMapping("/customer/login") @Transactional
     public Map<String, Object> customerLogin(@RequestBody Map<String, Object> input, HttpServletRequest request, HttpServletResponse response) {
         String email = required(input, "email", 254).toLowerCase(java.util.Locale.ROOT), password = required(input, "password", 128);
-        List<Map<String, Object>> rows = db.queryForList("SELECT id,name,password_hash FROM gs_customers WHERE email=?", email);
+        List<Map<String, Object>> rows = db.queryForList("SELECT c.id,c.name,c.password_hash FROM gs_customers c WHERE c.email=? AND NOT EXISTS (SELECT 1 FROM gs_owners o WHERE o.email=c.email)", email);
         if (rows.isEmpty() || !verify(password, (String) rows.get(0).get("password_hash"))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Incorrect email or password");
         long id = ((Number) rows.get(0).get("id")).longValue();
         HttpSession session = request.getSession(true);
@@ -121,7 +123,7 @@ public class StoreController {
     }
     @PostMapping("/customer/logout") public Map<String, Boolean> customerLogout(HttpServletRequest request, HttpServletResponse response) { rememberMe.logout(request,response,"CUSTOMER"); HttpSession session=request.getSession(false); if(session!=null) { session.removeAttribute("customerId"); session.removeAttribute("customerToken"); request.changeSessionId(); } return Map.of("ok", true); }
     @GetMapping("/owner/me") public Map<String, Object> me(HttpSession session) { return Map.of("shopName", db.queryForObject("SELECT name FROM gs_shops WHERE id=?", String.class, shop(session))); }
-    @GetMapping("/items") public List<Map<String, Object>> items() { return db.queryForList("SELECT id, name, quantity, original_price AS originalPrice, sale_price AS salePrice, deadline, sold_out AS soldOut, CONCAT('/api/items/',id,'/image') AS photo FROM gs_items WHERE deleted=FALSE AND deadline>NOW() ORDER BY id DESC"); }
+    @GetMapping("/items") public List<Map<String, Object>> items() { return db.queryForList("SELECT i.id, i.name, s.name AS shopName, i.quantity, i.original_price AS originalPrice, i.sale_price AS salePrice, i.deadline, i.sold_out AS soldOut, CONCAT('/api/items/',i.id,'/image') AS photo FROM gs_items i JOIN gs_shops s ON s.id=i.shop_id WHERE i.deleted=FALSE AND i.deadline>NOW() ORDER BY i.id DESC"); }
     @GetMapping("/owner/items") public List<Map<String, Object>> ownerItems(HttpSession session) { return db.queryForList("SELECT id, name, quantity, original_price AS originalPrice, sale_price AS salePrice, deadline, sold_out AS soldOut, CONCAT('/api/items/',id,'/image') AS photo FROM gs_items WHERE shop_id=? AND deleted=FALSE ORDER BY id DESC", shop(session)); }
     @GetMapping(value="/items/{id}/image", produces="image/jpeg") public byte[] image(@PathVariable long id) { List<byte[]> rows = db.query("SELECT image FROM gs_items WHERE id=? AND deleted=FALSE", (rs, n) -> rs.getBytes(1), id); if (rows.isEmpty() || rows.get(0)==null) throw new ResponseStatusException(HttpStatus.NOT_FOUND); return rows.get(0); }
     private byte[] photo(Map<String, Object> input) {

@@ -60,6 +60,14 @@ Step 'Shop owner page loads' {
     $page = Invoke-WebRequest "$base/Shop%20owner%20log%20in%20screen/shop-owner-login.html" -UseBasicParsing
     Assert ($page.StatusCode -eq 200) "Status $($page.StatusCode)"
 } | Out-Null
+Step 'App view and its files load' {
+    $page = Invoke-WebRequest "$base/user/app/index.html" -UseBasicParsing
+    Assert ($page.StatusCode -eq 200 -and $page.Content -match 'booking-dialog') 'App page is missing'
+    $script = Invoke-WebRequest "$base/user/app/app.js" -UseBasicParsing
+    Assert ($script.StatusCode -eq 200 -and $script.Content -match '/api/bookings') 'App script is missing'
+    $style = Invoke-WebRequest "$base/user/app/app.css" -UseBasicParsing
+    Assert ($style.StatusCode -eq 200) 'App styles are missing'
+} | Out-Null
 
 $owner = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 $customer = New-Object Microsoft.PowerShell.Commands.WebRequestSession
@@ -78,6 +86,15 @@ Step 'Shop owner can sign in' {
     Assert ((Send 'GET' '/api/owner/me' $fresh $null).shopName -eq $r.shopName) 'Owner session did not persist'
     Assert ($null -eq $fresh.Cookies.GetCookies([uri]$base)['gs_owner_remember']) 'Remember Me should be optional'
 } | Out-Null
+Step 'Owner email cannot register or sign in as a customer' {
+    $fresh = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $denied = $false
+    try { $null = Send 'POST' '/api/customer/register' $fresh @{ name = 'Test'; email = $email; password = $password } } catch { $denied = [int]$_.Exception.Response.StatusCode -eq 409 }
+    Assert $denied 'Owner email was accepted for a customer account'
+    $denied = $false
+    try { $null = Send 'POST' '/api/customer/login' $fresh @{ email = $email; password = $password } } catch { $denied = [int]$_.Exception.Response.StatusCode -eq 401 }
+    Assert $denied 'Owner email was accepted by customer sign-in'
+} | Out-Null
 
 # Simulate closing the browser by keeping persistent cookies but dropping JSESSIONID.
 $rememberBrowser = New-Object Microsoft.PowerShell.Commands.WebRequestSession
@@ -94,6 +111,12 @@ Step 'Remember Me saves separate secure account cookies' {
     Assert ($ownerCookie.Expires -gt (Get-Date).AddDays(29) -and $customerCookie.Expires -gt (Get-Date).AddDays(29)) 'Remember cookies do not have an expiry'
     $script:rememberOwnerCookie = $ownerCookie.Value
     $script:rememberCustomerCookie = $customerCookie.Value
+} | Out-Null
+Step 'Customer email cannot register an owner account' {
+    $fresh = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $denied = $false
+    try { $null = Send 'POST' '/api/register' $fresh @{ shopName = 'Test'; email = "remember-$stamp@example.com"; password = $password } } catch { $denied = [int]$_.Exception.Response.StatusCode -eq 409 }
+    Assert $denied 'Customer email was accepted for an owner account'
 } | Out-Null
 Step 'Both remembered accounts survive a new browser session' {
     $script:reopened = New-Object Microsoft.PowerShell.Commands.WebRequestSession
@@ -148,6 +171,7 @@ Step 'Owner adds a food item' {
 Step 'Customers can see the food item' {
     $items = @(Send 'GET' '/api/items' $customer $null)
     Assert (@($items | Where-Object { $_.id -eq $itemId }).Count -eq 1) "Item $itemId is not in /api/items"
+    Assert ((@($items | Where-Object { $_.id -eq $itemId })[0].shopName) -eq "Self-test shop $stamp") 'Food listing does not include its shop name'
 } | Out-Null
 Step 'A signed-out visitor cannot reserve' {
     $guest = New-Object Microsoft.PowerShell.Commands.WebRequestSession

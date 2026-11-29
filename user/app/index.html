@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#496b54">
+  <title>Food Save · App view</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html?v=customer-login"><span class="brand-mark">g</span> the good store</a>
+    <a class="website-link" href="../index.html?v=customer-login">Visit website ↗</a>
+  </header>
+  <div class="shell">
+    <aside class="sidebar">
+      <p class="eyebrow">YOUR FOOD COMMUNITY</p>
+      <h2>A little good goes a long way.</h2>
+      <p>Save good food, support local shops, and keep your bookings close.</p>
+      <div class="role-switch" aria-label="Choose account type">
+        <button id="customer-role" type="button" aria-pressed="true">Customer</button>
+        <button id="owner-role" type="button" aria-pressed="false">Shop owner</button>
+      </div>
+    </aside>
+    <div class="workspace">
+      <nav class="navigation" aria-label="App navigation">
+        <button type="button" data-page="home" aria-current="page">Home</button>
+        <button type="button" data-page="bookings"><span id="bookings-label">My bookings</span> <span id="badge" class="badge" hidden></span></button>
+        <button type="button" data-page="account">My account</button>
+      </nav>
+      <main id="main" tabindex="-1">
+        <div id="notice" role="status" aria-live="polite"></div>
+        <section id="home-page" aria-labelledby="home-title"></section>
+        <section id="bookings-page" aria-labelledby="bookings-title" hidden></section>
+        <section id="account-page" aria-labelledby="account-title" hidden></section>
+      </main>
+    </div>
+  </div>
+  <dialog id="booking-dialog" aria-labelledby="booking-title">
+    <form id="booking-form">
+      <div class="dialog-header"><h2 id="booking-title">Reserve food</h2><button type="button" id="close-dialog" class="close" aria-label="Close">×</button></div>
+      <p id="booking-product" class="muted"></p>
+      <label for="quantity">Quantity</label><input id="quantity" name="quantity" type="number" min="1" required>
+      <p id="booking-total" class="total" aria-live="polite"></p>
+      <p class="muted">Your booking will use your signed-in account.</p>
+      <p id="booking-error" role="alert"></p><button class="button" type="submit">Confirm booking →</button>
+    </form>
+  </dialog>
+</body>
+</html>

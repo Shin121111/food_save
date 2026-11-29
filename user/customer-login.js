@@ -1,12 +1,13 @@
 const loginForm = document.querySelector('#customer-login-form');
 const registerForm = document.querySelector('#customer-register-form');
 let creatingAccount = false;
+const fromApp = new URLSearchParams(location.search).get('from') === 'app';
 
 // A remembered customer may already be signed in when this page opens.
 async function checkCustomerSession() {
   try {
     const response = await fetch('/api/customer/me', { cache: 'no-store' });
-    if (response.ok) location.replace('account.html');
+    if (response.ok) location.replace(fromApp ? 'app/index.html' : 'account.html');
   } catch (error) { /* Leave the sign-in form available if the server is unreachable. */ }
 }
 window.addEventListener('pageshow', checkCustomerSession);
@@ -65,7 +66,7 @@ for (const form of [loginForm, registerForm]) {
         if (response.status === 401) throw new Error('Email or password is incorrect.');
         throw new Error('Could not complete your request. Please check your details and try again.');
       }
-      location.href = 'index.html?v=customer-login';
+      location.href = fromApp ? 'app/index.html' : 'index.html?v=customer-login';
     } catch (error) { message.textContent = error.message || 'Could not connect. Please try again.'; }
     finally { button.disabled = false; toggle.disabled = false; }
   });
