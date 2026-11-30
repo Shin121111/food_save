@@ -6,7 +6,7 @@ async function loadAccount() {
     const customer = await response.json();
     document.querySelector('#account-name').textContent = customer.name;
     document.querySelector('#account-email').textContent = customer.email;
-  } catch (error) { document.querySelector('#account-name').textContent = 'Could not load your account.'; }
+  } catch (error) { document.querySelector('#account-name').textContent = window.foodSaveTranslate ? window.foodSaveTranslate('Could not load your account.') : 'Could not load your account.'; }
 }
 document.querySelector('#customer-sign-out').addEventListener('click', async () => {
   try {

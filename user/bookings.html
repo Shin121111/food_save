@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="user.css">
   <link rel="stylesheet" href="prices.css">
   <link rel="stylesheet" href="responsive-accessible.css">
+  <script src="/user/i18n/language.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -31,6 +32,8 @@
   <script>
     const BOOKINGS_KEY = 'good-store-bookings-v1';
     const bookingList = document.querySelector('#booking-list');
+    const formatMessage = (text, values) => window.foodSaveFormat ? window.foodSaveFormat(text, values) : text.replace(/\{(\w+)\}/g, (match, key) => String(values[key] ?? match));
+    window.addEventListener('languagechange', () => renderBookings());
     const signedInCustomer = fetch('/api/customer/me', { cache: 'no-store' }).then(response => response.ok ? response.json() : null).catch(() => null);
     signedInCustomer.then(customer => { if (customer) { const link = document.querySelector('#customer-account'); link.textContent = 'My account'; link.href = 'account.html'; } });
 
@@ -79,13 +82,13 @@
         const icon = makeElement('div', 'booking-card-icon', '✓');
         const details = makeElement('div', 'booking-card-details');
         details.append(makeElement('h2', '', booking.foodName));
-        details.append(makeElement('p', '', `Shop: ${booking.shopName}`));
-        details.append(makeElement('p', '', `${booking.quantity} portion${booking.quantity === 1 ? '' : 's'} · Ordered ${booking.bookedAt}`));
+        details.append(makeElement('p', '', formatMessage('Shop: {name}', { name: booking.shopName })));
+        details.append(makeElement('p', '', formatMessage('{count} portions · Ordered {date}', { count: booking.quantity, date: booking.bookedAt })));
         if (booking.salePrice != null && booking.totalPrice != null) {
-          const prices = `¥${Number(booking.salePrice).toLocaleString('ja-JP')} each · Total ¥${Number(booking.totalPrice).toLocaleString('ja-JP')}`;
+          const prices = formatMessage('{price} each · Total {total}', { price: `¥${Number(booking.salePrice).toLocaleString('ja-JP')}`, total: `¥${Number(booking.totalPrice).toLocaleString('ja-JP')}` });
           details.append(makeElement('p', 'booking-price', prices));
         }
-        if (booking.deadline) details.append(makeElement('p', 'booking-deadline', `Reservation deadline: ${booking.deadline}`));
+        if (booking.deadline) details.append(makeElement('p', 'booking-deadline', formatMessage('Reservation deadline: {deadline}', { deadline: booking.deadline })));
         const status = booking.status === 'PICKED_UP' ? 'Picked up' : booking.status === 'REQUESTED' ? 'Requested' : (booking.status || 'Requested');
         card.append(icon, details, makeElement('span', 'booking-status', status));
         bookingList.append(card);

@@ -13,6 +13,9 @@ let currentPage = 'home';
 let renderNumber = 0;
 let selectedItem = null;
 let bookingInProgress = false;
+// Translate fixed interface text, never names supplied by customers or shops.
+function tr(text) { return window.foodSaveTranslate ? window.foodSaveTranslate(text) : text; }
+function format(text, values) { return tr(text).replace(/\{(\w+)\}/g, (match, key) => String(values[key] ?? match)); }
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -21,19 +24,19 @@ function element(tag, text, className) {
   return node;
 }
 function heading(page, eyebrow, title, description) {
-  page.replaceChildren(element('p', eyebrow, 'eyebrow'));
-  const titleNode = element('h1', title);
+  page.replaceChildren(element('p', tr(eyebrow), 'eyebrow'));
+  const titleNode = element('h1', tr(title));
   titleNode.id = page.id.replace('-page', '-title');
-  page.append(titleNode, element('p', description, 'muted'));
+  page.append(titleNode, element('p', tr(description), 'muted'));
 }
 function button(text, action, secondary = false) {
-  const node = element('button', text, secondary ? 'button secondary' : 'button');
+  const node = element('button', tr(text), secondary ? 'button secondary' : 'button');
   node.type = 'button';
   node.addEventListener('click', action);
   return node;
 }
 function link(text, href, secondary = false) {
-  const node = element('a', text, secondary ? 'button secondary' : 'button');
+  const node = element('a', tr(text), secondary ? 'button secondary' : 'button');
   node.href = href;
   return node;
 }
@@ -45,8 +48,8 @@ async function api(path, options = {}) {
   return response.json();
 }
 function jsonPost(body) { return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }; }
-function showMessage(text) { notice.textContent = text; }
-function empty(container, text) { container.append(element('p', text, 'empty')); }
+function showMessage(text) { notice.textContent = tr(text); }
+function empty(container, text) { container.append(element('p', tr(text), 'empty')); }
 function switchRole(next) {
   role = next;
   currentPage = 'home';
@@ -70,7 +73,7 @@ async function updateBadge(expectedRole = role) {
     if (role !== expectedRole) return;
     badge.textContent = String(notes.length);
     badge.hidden = notes.length === 0;
-    document.querySelector('[data-page="bookings"]').setAttribute('aria-label', notes.length ? `Bookings, ${notes.length} unread notifications` : 'Bookings');
+    document.querySelector('[data-page="bookings"]').setAttribute('aria-label', notes.length ? `${tr('Bookings')}, ${format('{count} unread notifications', { count: notes.length })}` : tr('Bookings'));
   } catch (error) { if (role === expectedRole) { badge.hidden = true; document.querySelector('[data-page="bookings"]').removeAttribute('aria-label'); } }
 }
 async function markRead(expectedRole) {
@@ -80,15 +83,15 @@ async function markRead(expectedRole) {
   await updateBadge(expectedRole);
 }
 function signInPrompt(page, expectedRole) {
-  empty(page, `Please sign in to your ${expectedRole === 'owner' ? 'shop owner' : 'customer'} account to see this page.`);
+  empty(page, expectedRole === 'owner' ? 'Please sign in to your shop owner account to see this page.' : 'Please sign in to your customer account to see this page.');
   page.append(link('Sign in', expectedRole === 'owner' ? '../../Shop%20owner%20log%20in%20screen/shop-owner-login.html?from=app' : '../login.html?from=app'));
 }
 
 async function customerHome(page) {
   heading(page, 'Good food, good neighbors', 'Find something good.', 'Discover food from local shops and reserve it for pickup.');
   const hero = element('div', undefined, 'hero');
-  hero.append(element('p', 'A LITTLE GOOD GOES A LONG WAY', 'eyebrow'), element('h2', 'Save food near you.'), element('p', 'Fresh finds, at a friendlier price.', 'muted'));
-  page.append(hero, element('h2', "Today's food"));
+  hero.append(element('p', tr('A LITTLE GOOD GOES A LONG WAY'), 'eyebrow'), element('h2', tr('Save food near you.')), element('p', tr('Fresh finds, at a friendlier price.'), 'muted'));
+  page.append(hero, element('h2', tr("Today's food")));
   const items = await api('/api/items');
   if (!items.length) { empty(page, 'There are no food items available right now. Please check back later.'); return; }
   const grid = element('div', undefined, 'grid');
@@ -98,8 +101,8 @@ async function customerHome(page) {
     image.className = 'food-image'; image.src = item.photo; image.alt = item.name; image.loading = 'lazy';
     const price = element('p', undefined, 'price'); price.append(document.createTextNode(money(item.salePrice)), element('del', money(item.originalPrice)));
     const reserve = button('Reserve', () => openBooking(item));
-    if (item.soldOut || Number(item.quantity) <= 0) { reserve.disabled = true; reserve.textContent = 'Sold out'; }
-    card.append(image, element('h3', item.name), element('p', `${item.shopName} · ${item.quantity} portions · Reserve by ${date(item.deadline)}`, 'muted'), price, reserve);
+    if (item.soldOut || Number(item.quantity) <= 0) { reserve.disabled = true; reserve.textContent = tr('Sold out'); }
+    card.append(image, element('h3', item.name), element('p', `${item.shopName} · ${format('{count} portions · Reserve by {date}', { count: item.quantity, date: date(item.deadline) })}`, 'muted'), price, reserve);
     grid.append(card);
   }
   page.append(grid);
@@ -110,15 +113,15 @@ async function ownerHome(page) {
   try { owner = await api('/api/owner/me'); } catch (error) { if (error.status === 401) { signInPrompt(page, 'owner'); return; } throw error; }
   const [items, bookings] = await Promise.all([api('/api/owner/items'), api('/api/owner/bookings')]);
   const hero = element('div', undefined, 'hero');
-  hero.append(element('p', owner.shopName, 'eyebrow'), element('h2', 'Your shop today'), element('p', `${items.length} food items · ${bookings.filter(b => b.status !== 'PICKED_UP').length} awaiting pickup`, 'muted'));
+  hero.append(element('p', owner.shopName, 'eyebrow'), element('h2', tr('Your shop today')), element('p', format('{items} food items · {bookings} awaiting pickup', { items: items.length, bookings: bookings.filter(b => b.status !== 'PICKED_UP').length }), 'muted'));
   const actions = element('div', undefined, 'button-row');
   actions.append(link('Add or manage food', '../../Shop%20owner%20log%20in%20screen/food-reservation.html'), button('View bookings', () => { currentPage = 'bookings'; render(); }, true));
-  page.append(hero, actions, element('h2', 'Your food'));
+  page.append(hero, actions, element('h2', tr('Your food')));
   if (!items.length) { empty(page, 'Your shop has not added any food yet.'); return; }
   const grid = element('div', undefined, 'grid');
   for (const item of items) {
     const card = element('article', undefined, 'card');
-    card.append(element('h3', item.name), element('p', `${item.quantity} portions · ${money(item.salePrice)}`, 'muted'), element('p', item.soldOut || Number(item.quantity) <= 0 ? 'Sold out' : 'Available', 'status'));
+    card.append(element('h3', item.name), element('p', `${format('{count} portions', { count: item.quantity })} · ${money(item.salePrice)}`, 'muted'), element('p', tr(item.soldOut || Number(item.quantity) <= 0 ? 'Sold out' : 'Available'), 'status'));
     grid.append(card);
   }
   page.append(grid);
@@ -135,7 +138,7 @@ async function bookingsPage(page, expectedRole) {
     for (const booking of bookings) {
       const card = element('article', undefined, 'card');
       const pickedUp = booking.status === 'PICKED_UP';
-      card.append(element('h3', owner ? booking.productName : booking.foodName), element('p', owner ? `Customer: ${booking.customerName}` : `Shop: ${booking.shopName}`, 'muted'), element('p', `Booking #${booking.id} · Quantity: ${booking.quantity}`, 'muted'), element('p', `Total: ${money(booking.totalPrice)} · ${date(owner ? booking.reservedAt : booking.bookedAt)}`, 'muted'), element('p', pickedUp ? 'Picked up' : 'Awaiting pickup', 'status'));
+      card.append(element('h3', owner ? booking.productName : booking.foodName), element('p', owner ? `${tr('Customer')}: ${booking.customerName}` : `${tr('Shop name')}: ${booking.shopName}`, 'muted'), element('p', `#${booking.id} · ${tr('Quantity')}: ${booking.quantity}`, 'muted'), element('p', `${tr('Total')}: ${money(booking.totalPrice)} · ${date(owner ? booking.reservedAt : booking.bookedAt)}`, 'muted'), element('p', tr(pickedUp ? 'Picked up' : 'Awaiting pickup'), 'status'));
       if (owner && !pickedUp) {
         const pickup = button('Mark as picked up', async () => {
           pickup.disabled = true;
@@ -157,10 +160,10 @@ async function accountPage(page, expectedRole) {
   try { user = await api(owner ? '/api/owner/me' : '/api/customer/me'); }
   catch (error) { if (error.status === 401) { signInPrompt(page, expectedRole); return; } throw error; }
   const card = element('div', undefined, 'card');
-  card.append(element('h2', owner ? 'Shop profile' : 'Profile'));
-  card.append(element('p', owner ? `Shop name: ${user.shopName}` : `Name: ${user.name}`, 'muted'));
-  if (!owner) card.append(element('p', `Email: ${user.email}`, 'muted'));
-  card.append(element('p', `Account type: ${owner ? 'Shop owner' : 'Customer'}`, 'muted'));
+  card.append(element('h2', tr(owner ? 'Shop profile' : 'Profile')));
+  card.append(element('p', owner ? `${tr('Shop name')}: ${user.shopName}` : `${tr('Name')}: ${user.name}`, 'muted'));
+  if (!owner) card.append(element('p', `${tr('Email address')}: ${user.email}`, 'muted'));
+  card.append(element('p', `${tr('Account type')}: ${tr(owner ? 'Shop owner' : 'Customer')}`, 'muted'));
   const signOut = button('Sign out', async () => {
     signOut.disabled = true;
     try { await api(owner ? '/api/logout' : '/api/customer/logout', { method: 'POST' }); showMessage('You have signed out.'); await render(); }
@@ -174,7 +177,7 @@ async function render() {
   const targetPage = currentPage;
   document.querySelector('#customer-role').setAttribute('aria-pressed', String(role === 'customer'));
   document.querySelector('#owner-role').setAttribute('aria-pressed', String(role === 'owner'));
-  document.querySelector('#bookings-label').textContent = role === 'owner' ? 'Bookings' : 'My bookings';
+  document.querySelector('#bookings-label').textContent = tr(role === 'owner' ? 'Bookings' : 'My bookings');
   Object.entries(pages).forEach(([name, page]) => { page.hidden = name !== targetPage; });
   document.querySelectorAll('[data-page]').forEach(node => { if (node.dataset.page === targetPage) node.setAttribute('aria-current', 'page'); else node.removeAttribute('aria-current'); });
   const scratch = document.createElement('section'); scratch.id = pages[targetPage].id;
@@ -202,14 +205,14 @@ async function openBooking(item) {
   selectedItem = item;
   form.reset();
   document.querySelector('#booking-error').textContent = '';
-  document.querySelector('#booking-product').textContent = `${item.name} · ${money(item.salePrice)} each`;
+  document.querySelector('#booking-product').textContent = format('{item} · {price} each', { item: item.name, price: money(item.salePrice) });
   const quantity = document.querySelector('#quantity'); quantity.value = 1; quantity.max = item.quantity;
   updateTotal();
   try { await api('/api/customer/me'); }
   catch (error) { showMessage('Please sign in again before making a booking.'); await render(); return; }
   dialog.showModal();
 }
-function updateTotal() { document.querySelector('#booking-total').textContent = selectedItem ? `Total: ${money(Number(document.querySelector('#quantity').value) * Number(selectedItem.salePrice))}` : ''; }
+function updateTotal() { document.querySelector('#booking-total').textContent = selectedItem ? `${tr('Total')}: ${money(Number(document.querySelector('#quantity').value) * Number(selectedItem.salePrice))}` : ''; }
 document.querySelector('#quantity').addEventListener('input', updateTotal);
 document.querySelector('#close-dialog').addEventListener('click', () => { if (!bookingInProgress) dialog.close(); });
 dialog.addEventListener('cancel', event => { if (bookingInProgress) event.preventDefault(); });
@@ -224,10 +227,11 @@ form.addEventListener('submit', async event => {
   try {
     await api('/api/customer/me');
     const result = await api('/api/bookings', jsonPost({ itemId: selectedItem.id, quantity: Number(form.elements.quantity.value) }));
-    dialog.close(); showMessage(`Booking #${result.id} requested. Total: ${money(result.totalPrice)}. Reserve by ${date(selectedItem.deadline)}.`); currentPage = 'bookings'; await render();
+    dialog.close(); showMessage(format('Booking #{id} requested. Total: {total}. Reserve by {deadline}.', { id: result.id, total: money(result.totalPrice), deadline: date(selectedItem.deadline) })); currentPage = 'bookings'; await render();
   } catch (error) { document.querySelector('#booking-error').textContent = error.status === 401 ? 'Your session has expired. Close this window and sign in again.' : error.status === 409 ? 'This item is no longer available in that quantity. Please refresh and try again.' : 'Could not make the booking. Please check your details and try again.'; }
   finally { bookingInProgress = false; submit.disabled = false; close.disabled = false; submit.textContent = 'Confirm booking →'; }
 });
 render();
+window.addEventListener('languagechange', () => render());
 setInterval(() => { if (!document.hidden) updateBadge(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updateBadge(); });

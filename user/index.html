@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="prices.css">
   <link rel="stylesheet" href="booking-login.css">
   <link rel="stylesheet" href="responsive-accessible.css">
+  <script src="/user/i18n/language.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -71,6 +72,8 @@
     const foodGrid = document.querySelector('#food-grid');
     const sourceNotice = document.querySelector('#source-notice');
     const bookingDialog = document.querySelector('#booking-dialog');
+    const translate = text => window.foodSaveTranslate ? window.foodSaveTranslate(text) : text;
+    const formatMessage = (text, values) => window.foodSaveFormat ? window.foodSaveFormat(text, values) : text.replace(/\{(\w+)\}/g, (match, key) => String(values[key] ?? match));
     // Only signed-in customers can reserve. The server takes the name and email from the account.
     const signedInCustomer = fetch('/api/customer/me', { cache: 'no-store' }).then(response => response.ok ? response.json() : null).catch(() => null);
     signedInCustomer.then(customer => {
@@ -139,13 +142,13 @@
         const cardBody = makeElement('div', 'food-card-body');
         const titleLine = makeElement('div', 'food-title-line');
         titleLine.append(makeElement('h3', '', item.name || 'Food special'));
-        titleLine.append(makeElement('span', 'portion-stock', itemIsSoldOut ? 'Sold out' : `${item.quantity || '—'} left`));
+        titleLine.append(makeElement('span', 'portion-stock', itemIsSoldOut ? 'Sold out' : formatMessage('{count} left', { count: item.quantity || '—' })));
         cardBody.append(titleLine);
-        cardBody.append(makeElement('p', 'food-description', item.description || 'A fresh special from a local shop. Reserve a portion while it’s available.'));
+        cardBody.append(makeElement('p', 'food-description', item.description || translate('A fresh special from a local shop. Reserve a portion while it’s available.')));
 
         const priceLine = makeElement('div', 'food-price-line');
         if (item.originalPrice && item.salePrice) {
-          priceLine.append(makeElement('span', 'original-price', `Original ¥${Number(item.originalPrice).toLocaleString('ja-JP')}`));
+          priceLine.append(makeElement('span', 'original-price', formatMessage('Original {price}', { price: `¥${Number(item.originalPrice).toLocaleString('ja-JP')}` })));
           priceLine.append(makeElement('strong', 'sale-price', `¥${Number(item.salePrice).toLocaleString('ja-JP')}`));
           priceLine.append(makeElement('span', 'sale-label', 'SALE'));
         } else {
@@ -155,7 +158,7 @@
 
         const deadlineLine = makeElement('div', 'deadline-line');
         deadlineLine.append(makeElement('span', 'clock-icon', '◷'));
-        deadlineLine.append(makeElement('span', '', item.deadline ? `Reserve by ${item.deadline}` : 'Reservation time not set'));
+        deadlineLine.append(makeElement('span', '', item.deadline ? formatMessage('Reserve by {deadline}', { deadline: item.deadline }) : (window.foodSaveTranslate ? window.foodSaveTranslate('Reservation time not set') : 'Reservation time not set')));
         cardBody.append(deadlineLine);
 
         const bookingForm = makeElement('form', 'booking-form');
@@ -164,7 +167,7 @@
         const quantitySelect = makeElement('select', 'quantity-select');
         quantitySelect.id = `quantity-${item.id}`;
         quantitySelect.name = 'quantity';
-        quantitySelect.setAttribute('aria-label', `Quantity for ${item.name || 'food special'}`);
+        quantitySelect.setAttribute('aria-label', formatMessage('Quantity for {item}', { item: item.name || 'food special' }));
         const availableCount = Number.parseInt(item.quantity, 10) || 1;
         for (let count = 1; count <= Math.min(availableCount, 20); count += 1) {
           const option = makeElement('option', '', String(count));
@@ -237,10 +240,10 @@
         if (!response.ok) throw new Error('Something went wrong. Please try again.');
         const saved = await response.json();
         document.querySelector('#review-product').textContent = foodName;
-        document.querySelector('#review-quantity').textContent = `Quantity: ${quantity}`;
-        document.querySelector('#review-total').textContent = `Total: ${formatYen(saved.totalPrice)}`;
+        document.querySelector('#review-quantity').textContent = `${window.foodSaveTranslate ? window.foodSaveTranslate('Quantity') : 'Quantity'}: ${quantity}`;
+        document.querySelector('#review-total').textContent = `${window.foodSaveTranslate ? window.foodSaveTranslate('Total') : 'Total'}: ${formatYen(saved.totalPrice)}`;
         document.querySelector('#review-status').textContent = STATUS_LABELS[saved.status] || saved.status;
-        document.querySelector('#booking-confirmation').textContent = `Booking #${saved.id}. The shop will prepare it. Pick it up before ${String(item.deadline).replace('T', ' ').slice(0, 16)}.`;
+        document.querySelector('#booking-confirmation').textContent = formatMessage('Booking #{id}. The shop will prepare it. Pick it up before {deadline}.', { id: saved.id, deadline: String(item.deadline).replace('T', ' ').slice(0, 16) });
         bookedItemId = item.id;
         bookingInProgress = false;
         showBookingStep('success');
@@ -253,6 +256,12 @@
       }
     }
 
+    window.addEventListener('languagechange', async () => {
+      if (bookingDialog.open) return;
+      const selected = Array.from(foodGrid.querySelectorAll('select')).map(input => ({ id: input.id, value: input.value }));
+      await renderFoodItems();
+      for (const item of selected) { const input = document.getElementById(item.id); if (input) input.value = item.value; }
+    });
     window.addEventListener('pageshow', refreshBookingBadge);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBookingBadge(); });
     setInterval(() => { if (!document.hidden) refreshBookingBadge(); }, 30000);

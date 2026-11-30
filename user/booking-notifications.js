@@ -6,8 +6,11 @@ function showUnreadCount(count) {
   if (!bookingBadge || !bookingLink) return;
   bookingBadge.textContent = String(count);
   bookingBadge.hidden = count === 0;
-  bookingLink.setAttribute('aria-label', count ? `My bookings, ${count} unread status ${count === 1 ? 'update' : 'updates'}` : 'My bookings');
+  const name = window.foodSaveTranslate ? window.foodSaveTranslate('My bookings') : 'My bookings';
+  const unread = window.foodSaveFormat ? window.foodSaveFormat('{count} unread status updates', { count }) : `${count} unread status updates`;
+  bookingLink.setAttribute('aria-label', count ? `${name}, ${unread}` : name);
 }
+window.addEventListener('languagechange', () => showUnreadCount(bookingBadge && !bookingBadge.hidden ? Number(bookingBadge.textContent) || 0 : 0));
 
 async function getUnreadNotifications() {
   const response = await fetch('/api/my-bookings/notifications', { cache: 'no-store' });

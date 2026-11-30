@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="shop-owner-login.css">
   <link rel="stylesheet" href="../user/responsive-accessible.css">
+  <script src="/user/i18n/language.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to sign in</a>
@@ -104,7 +105,8 @@
       const showing = password.type === 'password';
       password.type = showing ? 'text' : 'password';
       this.textContent = showing ? 'HIDE' : 'SHOW';
-      this.setAttribute('aria-label', showing ? 'Hide password' : 'Show password');
+      const label = showing ? 'Hide password' : 'Show password';
+      this.setAttribute('aria-label', window.foodSaveTranslate ? window.foodSaveTranslate(label) : label);
     });
   </script>
 </body>

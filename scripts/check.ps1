@@ -68,6 +68,15 @@ Step 'App view and its files load' {
     $style = Invoke-WebRequest "$base/user/app/app.css" -UseBasicParsing
     Assert ($style.StatusCode -eq 200) 'App styles are missing'
 } | Out-Null
+Step 'Language files load for all supported languages' {
+    foreach ($language in @('en', 'ja', 'my', 'ne')) {
+        $response = Invoke-WebRequest "$base/user/i18n/$language.json" -UseBasicParsing
+        Assert ($response.StatusCode -eq 200) "Language file missing: $language"
+        Assert ($response.Content.Trim().StartsWith('{') -and $response.Content.Trim().EndsWith('}')) "Invalid language file: $language"
+    }
+    $script = Invoke-WebRequest "$base/user/i18n/language.js" -UseBasicParsing
+    Assert ($script.StatusCode -eq 200) 'Language selector script missing'
+} | Out-Null
 
 $owner = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 $customer = New-Object Microsoft.PowerShell.Commands.WebRequestSession
