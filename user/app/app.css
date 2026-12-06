@@ -57,3 +57,13 @@ input { width: 100%; min-height: 44px; padding: 10px; border: 1px solid #d7e1d6;
 #booking-error { color: #a23b31; }
 @media (max-width: 700px) { .shell { display: block; } .sidebar { padding: 18px 22px; } .sidebar h2, .sidebar p:not(.eyebrow) { display: none; } .role-switch { display: flex; margin-top: 10px; } .role-switch button { flex: 1; text-align: center; } .navigation { padding: 0 20px; gap: 18px; } .navigation button { min-height: 58px; font-size: 13px; } main { padding: 30px 20px 60px; } }
 @media (max-width: 350px) { .navigation { gap: 8px; padding: 0 12px; } }
+
+/* Customer photo gallery */
+.food-photo-button { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.product-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; }
+.photo-thumbnail { border: 0; padding: 0; background: transparent; cursor: zoom-in; }
+.photo-thumbnail img { width: 100%; height: 130px; object-fit: cover; border-radius: 8px; }
+#image-dialog { text-align: center; }
+#large-photo { max-width: 100%; max-height: 65vh; object-fit: contain; }
+.image-navigation { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 12px; }
+.image-navigation button { padding: 8px; }

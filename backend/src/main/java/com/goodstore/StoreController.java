@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Base64;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -136,24 +137,83 @@ public class StoreController {
     }
     @PostMapping("/customer/logout") public Map<String, Boolean> customerLogout(HttpServletRequest request, HttpServletResponse response) { rememberMe.logout(request,response,"CUSTOMER"); HttpSession session=request.getSession(false); if(session!=null) { session.removeAttribute("customerId"); session.removeAttribute("customerToken"); request.changeSessionId(); } return Map.of("ok", true); }
     @GetMapping("/owner/me") public Map<String, Object> me(HttpSession session) { return Map.of("shopName", db.queryForObject("SELECT name FROM gs_shops WHERE id=?", String.class, shop(session))); }
-    @GetMapping("/items") public List<Map<String, Object>> items() { return db.queryForList("SELECT i.id, i.name, s.name AS shopName, i.quantity, i.original_price AS originalPrice, i.sale_price AS salePrice, i.deadline, i.sold_out AS soldOut, CONCAT('/api/items/',i.id,'/image') AS photo FROM gs_items i JOIN gs_shops s ON s.id=i.shop_id WHERE i.deleted=FALSE AND i.deadline>? ORDER BY i.id DESC", now()); }
-    @GetMapping("/owner/items") public List<Map<String, Object>> ownerItems(HttpSession session) { return db.queryForList("SELECT id, name, quantity, original_price AS originalPrice, sale_price AS salePrice, deadline, sold_out AS soldOut, CONCAT('/api/items/',id,'/image') AS photo FROM gs_items WHERE shop_id=? AND deleted=FALSE ORDER BY id DESC", shop(session)); }
+    @GetMapping("/items") public List<Map<String, Object>> items() { return db.queryForList("SELECT i.id, i.name, s.name AS shopName, i.quantity, i.original_price AS originalPrice, i.sale_price AS salePrice, i.deadline, i.sold_out AS soldOut, CONCAT('/api/items/',i.id,'/image') AS photo FROM gs_items i JOIN gs_shops s ON s.id=i.shop_id WHERE i.deleted=FALSE AND i.deadline>? ORDER BY i.id DESC", japanNow()); }
+    @GetMapping("/owner/items") public List<Map<String, Object>> ownerItems(HttpSession session) { return db.queryForList("SELECT i.id, i.name, i.quantity, i.original_price AS originalPrice, i.sale_price AS salePrice, i.deadline, i.sold_out AS soldOut, CONCAT('/api/items/',i.id,'/image') AS photo, u.uploaded_at AS uploadedAt, COALESCE(DATE_ADD(u.uploaded_at, INTERVAL 48 HOUR), i.deadline) AS deadlineMax FROM gs_items i LEFT JOIN gs_item_uploads u ON u.item_id=i.id WHERE i.shop_id=? AND i.deleted=FALSE ORDER BY i.id DESC", shop(session)); }
     @GetMapping(value="/items/{id}/image", produces="image/jpeg") public byte[] image(@PathVariable long id) { List<byte[]> rows = db.query("SELECT image FROM gs_items WHERE id=? AND deleted=FALSE", (rs, n) -> rs.getBytes(1), id); if (rows.isEmpty() || rows.get(0)==null) throw new ResponseStatusException(HttpStatus.NOT_FOUND); return rows.get(0); }
+    @GetMapping(value="/items/{id}/images/{position}", produces="image/jpeg")
+    public byte[] extraImage(@PathVariable long id, @PathVariable int position) {
+        List<byte[]> rows = db.query("SELECT p.image FROM gs_item_images p JOIN gs_items i ON i.id=p.item_id WHERE p.item_id=? AND p.position=? AND i.deleted=FALSE", (rs, n) -> rs.getBytes(1), id, position);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return rows.get(0);
+    }
     private byte[] photo(Map<String, Object> input) {
         String value = required(input, "photo", 4500000);
         if (!value.startsWith("data:image/jpeg;base64,")) throw bad("Please upload a JPEG image");
         try { byte[] bytes = Base64.getDecoder().decode(value.substring(value.indexOf(',')+1)); if (bytes.length < 3 || bytes.length > 3000000 || bytes[0] != (byte)0xff || bytes[1] != (byte)0xd8) throw bad("Invalid photo"); return bytes; }
         catch (IllegalArgumentException e) { throw bad("Invalid photo"); }
     }
-    private LocalDateTime deadline(Map<String, Object> input) { try { LocalDateTime value=LocalDateTime.parse(required(input,"deadline",30)); if (!value.isAfter(now())) throw bad("Deadline must be in the future"); return value; } catch (java.time.format.DateTimeParseException e) { throw bad("Invalid deadline"); } }
-    @PostMapping("/owner/items") public Map<String, Object> add(@RequestBody Map<String, Object> input, HttpSession session) {
-        long shopId=shop(session); String name=required(input,"name",150); int quantity=positive(input,"quantity"), original=positive(input,"originalPrice"), sale=positive(input,"salePrice"); if(sale>original) throw bad("Sale price exceeds original price");
-        long id=insert("INSERT INTO gs_items(shop_id,name,quantity,original_price,sale_price,deadline,image) VALUES (?,?,?,?,?,?,?)",shopId,name,quantity,original,sale,deadline(input),photo(input)); return Map.of("id",id);
+    // Deadlines are entered and stored as local date and time in Japan.
+    private LocalDateTime japanNow() { return LocalDateTime.now(ZoneId.of("Asia/Tokyo")); }
+    private LocalDateTime deadline(Map<String, Object> input, LocalDateTime now, LocalDateTime maximum) {
+        try {
+            LocalDateTime value = LocalDateTime.parse(required(input, "deadline", 30));
+            if (!value.isAfter(now)) throw bad("Deadline must be in the future");
+            if (value.isAfter(maximum)) throw bad("Deadline exceeds the allowed limit");
+            return value;
+        } catch (java.time.format.DateTimeParseException e) { throw bad("Invalid deadline"); }
     }
-    @PutMapping("/owner/items/{id}") public Map<String, Boolean> update(@PathVariable long id, @RequestBody Map<String,Object> input, HttpSession session) {
-        long sid=shop(session); String name=required(input,"name",150); int quantity; try { quantity=Integer.parseInt(required(input,"quantity",10)); } catch (NumberFormatException e) { throw bad("Invalid quantity"); } if(quantity<0) throw bad("Invalid quantity"); int original=positive(input,"originalPrice"), sale=positive(input,"salePrice"); if(sale>original) throw bad("Sale price exceeds original price"); LocalDateTime until=deadline(input);
+    // Keep the first image in gs_items for older products and older clients.
+    private void savePhotos(long id, long shopId, Object rawPhotos) {
+        if (!(rawPhotos instanceof List<?> photos) || photos.isEmpty() || photos.size() > 3) throw bad("Choose one to three photos.");
+        List<byte[]> oldPhotos = new ArrayList<>();
+        oldPhotos.add(db.queryForObject("SELECT image FROM gs_items WHERE id=? AND shop_id=?", byte[].class, id, shopId));
+        oldPhotos.addAll(db.query("SELECT image FROM gs_item_images WHERE item_id=? ORDER BY position", (rs, n) -> rs.getBytes(1), id));
+        List<byte[]> newPhotos = new ArrayList<>();
+        for (Object value : photos) {
+            if (value instanceof Number number) {
+                int index = number.intValue();
+                if (index < 0 || index >= oldPhotos.size() || number.doubleValue() != index) throw bad("Invalid photo");
+                newPhotos.add(oldPhotos.get(index));
+            } else if (value instanceof String text) newPhotos.add(photo(Map.of("photo", text)));
+            else throw bad("Invalid photo");
+        }
+        db.update("UPDATE gs_items SET image=? WHERE id=? AND shop_id=?", newPhotos.get(0), id, shopId);
+        db.update("DELETE FROM gs_item_images WHERE item_id=?", id);
+        for (int i = 1; i < newPhotos.size(); i++) db.update("INSERT INTO gs_item_images(item_id,position,image) VALUES (?,?,?)", id, i, newPhotos.get(i));
+    }
+    @GetMapping("/items/{id}/photos")
+    public List<String> photoUrls(@PathVariable long id) {
+        List<Map<String, Object>> item = db.queryForList("SELECT id FROM gs_items WHERE id=? AND deleted=FALSE", id);
+        if (item.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        List<String> urls = new ArrayList<>();
+        urls.add("/api/items/" + id + "/image");
+        List<Integer> positions = db.queryForList("SELECT position FROM gs_item_images WHERE item_id=? ORDER BY position", Integer.class, id);
+        for (int position : positions) urls.add("/api/items/" + id + "/images/" + position);
+        return urls;
+    }
+    @PostMapping("/owner/items") @Transactional public Map<String, Object> add(@RequestBody Map<String, Object> input, HttpSession session) {
+        long shopId=shop(session); String name=required(input,"name",150); int quantity=positive(input,"quantity"), original=positive(input,"originalPrice"), sale=positive(input,"salePrice"); if(sale>original) throw bad("Sale price exceeds original price");
+        Object photos = input.get("photos");
+        byte[] first = photos instanceof List<?> list && !list.isEmpty() && list.get(0) instanceof String text ? photo(Map.of("photo", text)) : photo(input);
+        // Save the same upload time used to calculate the first 48-hour limit.
+        LocalDateTime uploadedAt = japanNow();
+        LocalDateTime until = deadline(input, uploadedAt, uploadedAt.plusHours(48));
+        long id=insert("INSERT INTO gs_items(shop_id,name,quantity,original_price,sale_price,deadline,image) VALUES (?,?,?,?,?,?,?)",shopId,name,quantity,original,sale,until,first);
+        db.update("INSERT INTO gs_item_uploads(item_id,uploaded_at) VALUES (?,?)", id, uploadedAt);
+        if (photos != null) savePhotos(id, shopId, photos);
+        return Map.of("id",id);
+    }
+    @PutMapping("/owner/items/{id}") @Transactional public Map<String, Boolean> update(@PathVariable long id, @RequestBody Map<String,Object> input, HttpSession session) {
+        long sid=shop(session); String name=required(input,"name",150); int quantity; try { quantity=Integer.parseInt(required(input,"quantity",10)); } catch (NumberFormatException e) { throw bad("Invalid quantity"); } if(quantity<0) throw bad("Invalid quantity"); int original=positive(input,"originalPrice"), sale=positive(input,"salePrice"); if(sale>original) throw bad("Sale price exceeds original price");
+        // For older items without an upload time, keep their existing deadline as the limit.
+        List<LocalDateTime> limits = db.query("SELECT COALESCE(DATE_ADD(u.uploaded_at, INTERVAL 48 HOUR), i.deadline) AS max_deadline FROM gs_items i LEFT JOIN gs_item_uploads u ON u.item_id=i.id WHERE i.id=? AND i.shop_id=? AND i.deleted=FALSE FOR UPDATE", (rs, n) -> rs.getTimestamp("max_deadline").toLocalDateTime(), id, sid);
+        if (limits.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        LocalDateTime until=deadline(input, japanNow(), limits.get(0));
         int count = db.update("UPDATE gs_items SET name=?,quantity=?,original_price=?,sale_price=?,deadline=?,sold_out=? WHERE id=? AND shop_id=? AND deleted=FALSE",name,quantity,original,sale,until,Boolean.TRUE.equals(input.get("soldOut")),id,sid);
-        if(count==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND); if(input.containsKey("photo")) db.update("UPDATE gs_items SET image=? WHERE id=? AND shop_id=?",photo(input),id,sid); return Map.of("ok",true);
+        if(count==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if(input.containsKey("photos")) savePhotos(id, sid, input.get("photos"));
+        else if(input.containsKey("photo")) db.update("UPDATE gs_items SET image=? WHERE id=? AND shop_id=?",photo(input),id,sid);
+        return Map.of("ok",true);
     }
     @DeleteMapping("/owner/items/{id}") public Map<String, Boolean> delete(@PathVariable long id,HttpSession session) { if(db.update("UPDATE gs_items SET deleted=TRUE WHERE id=? AND shop_id=?",id,shop(session))==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND); return Map.of("ok",true); }
     @PostMapping("/bookings") @Transactional public Map<String, Object> book(@RequestBody Map<String,Object> input,HttpSession session) {
@@ -163,7 +223,7 @@ public class StoreController {
         var account=db.queryForList("SELECT name,email FROM gs_customers WHERE id=?",customerId);
         if(account.isEmpty()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Please sign in to reserve");
         long id=positive(input,"itemId"); int qty=positive(input,"quantity"); String name=(String)account.get(0).get("name"), email=(String)account.get(0).get("email"), phone="";
-        var rows=db.queryForList("SELECT sale_price FROM gs_items WHERE id=? AND deleted=FALSE AND sold_out=FALSE AND deadline>? AND quantity>=? FOR UPDATE",id,now(),qty); if(rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,"Item unavailable or insufficient quantity");
+        var rows=db.queryForList("SELECT sale_price FROM gs_items WHERE id=? AND deleted=FALSE AND sold_out=FALSE AND deadline>? AND quantity>=? FOR UPDATE",id,japanNow(),qty); if(rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,"Item unavailable or insufficient quantity");
         String token=(String)session.getAttribute("customerToken"); if(token==null) { byte[] bytes=new byte[32]; random.nextBytes(bytes); token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); session.setAttribute("customerToken",token); }
         int price=((Number)rows.get(0).get("sale_price")).intValue(); db.update("UPDATE gs_items SET quantity=quantity-? WHERE id=?",qty,id); long bookingId=insert("INSERT INTO gs_bookings(item_id,customer_token,customer_name,customer_email,customer_phone,quantity,unit_price) VALUES (?,?,?,?,?,?,?)",id,token,name,email,phone,qty,price); db.update("INSERT INTO gs_customer_bookings(booking_id,customer_id) VALUES (?,?)",bookingId,customerId); db.update("INSERT INTO gs_owner_booking_notifications(booking_id) VALUES (?)",bookingId); return Map.of("id",bookingId,"totalPrice",price*qty,"status","REQUESTED");
     }

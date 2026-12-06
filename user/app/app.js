@@ -104,11 +104,49 @@ async function customerHome(page) {
     const price = element('p', undefined, 'price'); price.append(document.createTextNode(money(item.salePrice)), element('del', money(item.originalPrice)));
     const reserve = button('Reserve', () => openBooking(item));
     if (item.soldOut || Number(item.quantity) <= 0) { reserve.disabled = true; reserve.textContent = tr('Sold out'); }
-    card.append(image, element('h3', item.name), element('p', `${item.shopName} · ${format('{count} portions · Reserve by {date}', { count: item.quantity, date: date(item.deadline) })}`, 'muted'), price, reserve);
+    const imageButton = element('button', undefined, 'food-photo-button'); imageButton.type = 'button';
+    imageButton.setAttribute('aria-label', tr('View details') + ': ' + item.name); imageButton.append(image);
+    imageButton.addEventListener('click', () => showProductDetails(item));
+    const details = button('View details', () => showProductDetails(item), true);
+    card.append(imageButton, details, element('h3', item.name), element('p', `${item.shopName} · ${format('{count} portions · Reserve by {date}', { count: item.quantity, date: date(item.deadline) })}`, 'muted'), price, reserve);
     grid.append(card);
   }
   page.append(grid);
 }
+// The first image is on the card; this gallery loads every saved image.
+const productDialog = document.querySelector('#product-dialog');
+const imageDialog = document.querySelector('#image-dialog');
+let galleryPhotos = [];
+let currentPhoto = 0;
+async function showProductDetails(item) {
+  document.querySelector('#product-title').textContent = item.name;
+  document.querySelector('#product-shop').textContent = item.shopName;
+  document.querySelector('#product-prices').textContent = format('Original {price}', { price: money(item.originalPrice) }) + ' · ' + money(item.salePrice);
+  document.querySelector('#product-deadline').textContent = format('Reserve by {deadline}', { deadline: date(item.deadline) });
+  const container = document.querySelector('#product-photos'); container.replaceChildren();
+  productDialog.showModal();
+  try {
+    galleryPhotos = await api('/api/items/' + item.id + '/photos');
+    galleryPhotos.forEach((url, index) => {
+      const thumbnail = document.createElement('button'); thumbnail.type = 'button'; thumbnail.className = 'photo-thumbnail';
+      thumbnail.setAttribute('aria-label', tr('Enlarge photo') + ' ' + (index + 1));
+      const image = document.createElement('img'); image.src = url; image.alt = item.name; thumbnail.append(image);
+      thumbnail.addEventListener('click', () => { currentPhoto = index; showLargePhoto(); imageDialog.showModal(); });
+      container.append(thumbnail);
+    });
+  } catch (error) { container.textContent = tr('Could not load photos. Please try again.'); }
+}
+function showLargePhoto() {
+  const image = document.querySelector('#large-photo'); image.src = galleryPhotos[currentPhoto]; image.alt = document.querySelector('#product-title').textContent;
+  document.querySelector('#photo-number').textContent = (currentPhoto + 1) + ' / ' + galleryPhotos.length;
+  document.querySelector('#previous-photo').disabled = currentPhoto === 0;
+  document.querySelector('#next-photo').disabled = currentPhoto === galleryPhotos.length - 1;
+}
+document.querySelector('#close-product').addEventListener('click', () => productDialog.close());
+document.querySelector('#close-image').addEventListener('click', () => imageDialog.close());
+document.querySelector('#previous-photo').addEventListener('click', () => { if (currentPhoto > 0) { currentPhoto--; showLargePhoto(); } });
+document.querySelector('#next-photo').addEventListener('click', () => { if (currentPhoto + 1 < galleryPhotos.length) { currentPhoto++; showLargePhoto(); } });
+
 async function ownerHome(page) {
   heading(page, 'Your shop, at a glance', 'Welcome back.', 'Manage your food and keep up with customer bookings.');
   let owner;

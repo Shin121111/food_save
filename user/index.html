@@ -39,6 +39,17 @@
     <footer class="site-footer"><a class="brand" href="index.html?v=customer-login"><span class="brand-mark">g</span><span>the good store</span></a><span>Good things are better shared.</span><span>© 2025 The Good Store</span></footer>
   </div>
 
+  <dialog class="product-dialog" id="product-dialog" aria-labelledby="product-title">
+    <form method="dialog" class="dialog-close-form"><button class="dialog-close" aria-label="Close">×</button></form>
+    <h2 id="product-title"></h2>
+    <p id="product-shop"></p><p id="product-prices"></p><p id="product-deadline"></p>
+    <div id="product-photos" class="product-photos"></div>
+  </dialog>
+  <dialog class="image-dialog" id="image-dialog" aria-label="Enlarged photo">
+    <form method="dialog" class="dialog-close-form"><button class="dialog-close" aria-label="Close">×</button></form>
+    <img id="large-photo" alt="">
+    <div class="image-navigation"><button type="button" id="previous-photo">Previous</button><span id="photo-number"></span><button type="button" id="next-photo">Next</button></div>
+  </dialog>
   <dialog class="booking-dialog" id="booking-dialog" aria-labelledby="booking-loading-title">
     <form method="dialog" class="dialog-close-form"><button class="dialog-close" aria-label="Close">×</button></form>
     <section id="booking-loading" class="booking-loading" role="status">
@@ -125,7 +136,10 @@
       foodItems.forEach(item => {
         const itemIsSoldOut = item.soldOut || (item.quantity !== '' && item.quantity != null && Number(item.quantity) === 0);
         const card = makeElement('article', `food-card${itemIsSoldOut ? ' is-sold-out' : ''}`);
-        const imageArea = makeElement('div', 'food-image');
+        const imageArea = makeElement('button', 'food-image');
+        imageArea.type = 'button';
+        imageArea.setAttribute('aria-label', translate('View details') + ': ' + item.name);
+        imageArea.addEventListener('click', () => showProductDetails(item));
         if (item.photo) {
           const image = makeElement('img', 'uploaded-food-photo');
           image.src = item.photo;
@@ -138,7 +152,11 @@
         }
         if (itemIsSoldOut) imageArea.append(makeElement('span', 'sold-out-ribbon', 'SOLD OUT'));
 
+        const detailsButton = makeElement('button', 'product-details-button', translate('View details'));
+        detailsButton.type = 'button';
+        detailsButton.addEventListener('click', () => showProductDetails(item));
         const cardBody = makeElement('div', 'food-card-body');
+        cardBody.append(detailsButton);
         const titleLine = makeElement('div', 'food-title-line');
         titleLine.append(makeElement('h3', '', item.name || 'Food special'));
         titleLine.append(makeElement('span', 'portion-stock', itemIsSoldOut ? 'Sold out' : formatMessage('{count} left', { count: item.quantity || '—' })));
@@ -190,6 +208,40 @@
         foodGrid.append(card);
       });
     }
+
+    // Product names and shop names come from the owner and are never translated.
+    const productDialog = document.querySelector('#product-dialog');
+    const imageDialog = document.querySelector('#image-dialog');
+    let galleryPhotos = [];
+    let currentPhoto = 0;
+    async function showProductDetails(item) {
+      document.querySelector('#product-title').textContent = item.name;
+      document.querySelector('#product-shop').textContent = item.shopName;
+      document.querySelector('#product-prices').textContent = formatMessage('Original {price}', { price: formatYen(item.originalPrice) }) + ' · ' + formatYen(item.salePrice);
+      document.querySelector('#product-deadline').textContent = formatMessage('Reserve by {deadline}', { deadline: item.deadline });
+      const container = document.querySelector('#product-photos'); container.replaceChildren();
+      productDialog.showModal();
+      try {
+        const response = await fetch('/api/items/' + item.id + '/photos');
+        if (!response.ok) throw new Error();
+        galleryPhotos = await response.json();
+        galleryPhotos.forEach((url, index) => {
+          const button = makeElement('button', 'photo-thumbnail'); button.type = 'button';
+          const image = makeElement('img'); image.src = url; image.alt = item.name; button.append(image);
+          button.setAttribute('aria-label', translate('Enlarge photo') + ' ' + (index + 1));
+          button.addEventListener('click', () => { currentPhoto = index; showLargePhoto(); imageDialog.showModal(); });
+          container.append(button);
+        });
+      } catch (error) { container.textContent = translate('Could not load photos. Please try again.'); }
+    }
+    function showLargePhoto() {
+      const image = document.querySelector('#large-photo'); image.src = galleryPhotos[currentPhoto]; image.alt = document.querySelector('#product-title').textContent;
+      document.querySelector('#photo-number').textContent = (currentPhoto + 1) + ' / ' + galleryPhotos.length;
+      document.querySelector('#previous-photo').disabled = currentPhoto === 0;
+      document.querySelector('#next-photo').disabled = currentPhoto === galleryPhotos.length - 1;
+    }
+    document.querySelector('#previous-photo').addEventListener('click', () => { if (currentPhoto > 0) { currentPhoto--; showLargePhoto(); } });
+    document.querySelector('#next-photo').addEventListener('click', () => { if (currentPhoto + 1 < galleryPhotos.length) { currentPhoto++; showLargePhoto(); } });
 
     function formatYen(value) {
       return `¥${Number(value).toLocaleString('ja-JP')}`;

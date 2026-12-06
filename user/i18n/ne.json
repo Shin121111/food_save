@@ -303,5 +303,18 @@
   "Food Save · App view": "Food Save · एप दृश्य",
   "Sign in · The Good Store": "साइन इन · The Good Store",
   "Add a food special · The Good Store": "खाना थप्नुहोस् · The Good Store",
-  "Shop bookings · The Good Store": "पसलका बुकिङ · The Good Store"
+  "Shop bookings · The Good Store": "पसलका बुकिङ · The Good Store",
+  "JPG, PNG or WEBP · Up to 3 photos": "JPG, PNG वा WEBP · बढीमा ३ तस्बिर",
+  "Remove photo": "तस्बिर हटाउनुहोस्",
+  "Choose up to 3 photos.": "बढीमा ३ तस्बिर छान्नुहोस्।",
+  "Add photos (up to 3)": "तस्बिर थप्नुहोस् (बढीमा ३)",
+  "View details": "विवरण हेर्नुहोस्",
+  "Enlarged photo": "ठूलो तस्बिर",
+  "Enlarge photo": "तस्बिर ठूलो पार्नुहोस्",
+  "Previous": "अघिल्लो",
+  "Next": "अर्को",
+  "Could not load photos. Please try again.": "तस्बिर लोड भएन। फेरि प्रयास गर्नुहोस्।",
+  "Use Japan Standard Time (JST).": "जापानको मानक समय (JST) प्रयोग गर्नुहोस्।",
+  "Choose a deadline within 48 hours of upload.": "अपलोड गरेको ४८ घण्टाभित्रको अन्तिम समय छान्नुहोस्।",
+  "This older item cannot be extended beyond its current deadline.": "पुरानो वस्तुको अन्तिम समय हालको समयभन्दा बढाउन सकिँदैन।"
 }

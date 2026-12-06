@@ -303,5 +303,18 @@
   "Food Save · App view": "Food Save · アプリ画面",
   "Sign in · The Good Store": "ログイン · The Good Store",
   "Add a food special · The Good Store": "食品を登録 · The Good Store",
-  "Shop bookings · The Good Store": "店舗の予約 · The Good Store"
+  "Shop bookings · The Good Store": "店舗の予約 · The Good Store",
+  "JPG, PNG or WEBP · Up to 3 photos": "JPG、PNG、WEBP・写真は最大3枚",
+  "Remove photo": "写真を削除",
+  "Choose up to 3 photos.": "写真は最大3枚まで選択できます。",
+  "Add photos (up to 3)": "写真を追加（最大3枚）",
+  "View details": "詳細を見る",
+  "Enlarged photo": "拡大した写真",
+  "Enlarge photo": "写真を拡大",
+  "Previous": "前へ",
+  "Next": "次へ",
+  "Could not load photos. Please try again.": "写真を読み込めませんでした。もう一度お試しください。",
+  "Use Japan Standard Time (JST).": "日本標準時（JST）で入力してください。",
+  "Choose a deadline within 48 hours of upload.": "アップロードから48時間以内の締切を選択してください。",
+  "This older item cannot be extended beyond its current deadline.": "以前の商品は、現在の締切より延長できません。"
 }

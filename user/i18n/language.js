@@ -9,7 +9,7 @@
   const originalTitle = document.title;
   const originals = new WeakMap();
   const excluded = '#items-list, #food-grid, #booking-list, #home-page, #bookings-page, #account-page, #preview-grid';
-  const userContent = '#account-name, #account-email, #review-product, #booking-loading-item, #booking-product';
+  const userContent = '#product-title, #product-shop, #account-name, #account-email, #review-product, #booking-loading-item, #booking-product';
   const safeDynamic = 'button, label, .booking-status, .status, .availability, .portion-stock, .sold-out-ribbon, .sale-label, .price-not-set, .empty, .empty-state strong, .empty-state span, .empty-bookings h2, .empty-bookings p, .login-message, .form-message, .field-error, #notice, #source-notice, #account-message, #booking-error, #booking-error-message, #form-eyebrow, #form-title, #form-description, #toggle-prompt, #home-page h1, #home-page h2, #bookings-page h1, #account-page h1';
 
   function translateText(node) {

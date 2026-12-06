@@ -37,10 +37,10 @@
         <section class="form-section photo-section">
           <div class="section-title"><span class="step">01</span><div><h2>Food photos</h2><p>Show customers what they can look forward to.</p></div></div>
           <label class="upload-area" for="food-photos" id="drop-area">
-            <input id="food-photos" name="photos" type="file" accept="image/*" multiple required aria-describedby="photo-hint photo-error">
+            <input id="food-photos" name="photos" type="file" accept="image/*" multiple aria-describedby="photo-hint photo-error">
             <span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg></span>
             <span class="upload-title">Click to upload <span>or drag and drop</span></span>
-            <span class="upload-hint" id="photo-hint">JPG, PNG or WEBP · Multiple photos welcome</span>
+            <span class="upload-hint" id="photo-hint">JPG, PNG or WEBP · Up to 3 photos</span>
           </label>
           <div class="preview-grid" id="preview-grid" aria-live="polite"></div>
           <p class="field-error" id="photo-error" aria-live="polite"></p>
@@ -50,7 +50,7 @@
           <div class="section-title"><span class="step">02</span><div><h2>Reservation deadline</h2><p>Choose the latest time customers can reserve this special.</p></div></div>
           <div class="deadline-card">
             <div class="deadline-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg></div>
-            <div class="deadline-copy"><label for="deadline-time">Reservations close at</label><span>Use your shop’s local date and time.</span></div>
+            <div class="deadline-copy"><label for="deadline-time">Reservations close at</label><span>Use Japan Standard Time (JST).</span></div>
             <input id="deadline-time" name="deadline" type="datetime-local" required>
           </div>
           <div class="field-row">
@@ -90,17 +90,54 @@
       } catch (error) { formMessage.textContent = error.message; }
     });
     const deadlineInput = document.querySelector('#deadline-time');
+    // datetime-local has no time zone, so build its minimum using Japan time.
+    function japanDateTime(date) {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+      }).formatToParts(date);
+      const value = {};
+      parts.forEach(part => { value[part.type] = part.value; });
+      return value.year + '-' + value.month + '-' + value.day + 'T' + value.hour + ':' + value.minute;
+    }
+    function updateDeadline(field) {
+      // New items use the current time; edited items keep their original limit.
+      field.min = japanDateTime(new Date(Math.floor(Date.now() / 60000) * 60000 + 60000));
+      field.max = field.dataset.maximum || japanDateTime(new Date(Date.now() + 48 * 60 * 60 * 1000));
+      const past = field.value && field.value < field.min;
+      const tooLate = field.value && field.value > field.max;
+      let message = '';
+      if (past) message = 'Please choose a future reservation date and time.';
+      else if (tooLate) message = field.dataset.legacy === 'true'
+        ? 'This older item cannot be extended beyond its current deadline.'
+        : 'Choose a deadline within 48 hours of upload.';
+      field.setCustomValidity(translate(message));
+    }
+    function setupDeadline(field) {
+      updateDeadline(field);
+      field.addEventListener('focus', () => updateDeadline(field));
+      field.addEventListener('input', () => updateDeadline(field));
+      field.addEventListener('change', () => updateDeadline(field));
+      field.addEventListener('invalid', () => updateDeadline(field));
+    }
     function validateDeadline(field) {
-      field.setCustomValidity(field.value && new Date(field.value).getTime() <= Date.now()
-        ? window.foodSaveTranslate('Please choose a future reservation date and time.') : '');
+      updateDeadline(field);
       return field.reportValidity();
     }
-    deadlineInput.addEventListener('input', () => deadlineInput.setCustomValidity(''));
+    setupDeadline(deadlineInput);
+    // Refresh while the form stays open and when the language changes.
+    function refreshDeadlineFields() {
+      updateDeadline(deadlineInput);
+      document.querySelectorAll('.item-editor input[name="deadline"]').forEach(updateDeadline);
+    }
+    setInterval(refreshDeadlineFields, 10000);
+    window.addEventListener('languagechange', refreshDeadlineFields);
     document.querySelector('#sale-price').addEventListener('input', event => event.currentTarget.setCustomValidity(''));
     const itemsList = document.querySelector('#items-list');
     const itemCount = document.querySelector('#item-count');
     let items = [];
     let previewUrls = [];
+    let selectedPhotos = [];
 
     async function api(url, options = {}) {
       const response = await fetch(url, options);
@@ -110,33 +147,32 @@
     }
     async function loadItems() { items = await api('/api/owner/items'); renderItems(); }
 
-    function showPhotos(files) {
+    // Each preview has its own remove button. Re-select files to replace them.
+    function showPhotos() {
       previewUrls.forEach(URL.revokeObjectURL);
       previewUrls = [];
       grid.replaceChildren();
-      photoError.textContent = '';
-      [...files].filter(file => file.type.startsWith('image/')).forEach(file => {
-        const card = document.createElement('div');
-        card.className = 'preview-card';
-        const image = document.createElement('img');
-        image.alt = file.name;
-        image.src = URL.createObjectURL(file);
-        previewUrls.push(image.src);
-        const name = document.createElement('span');
-        name.textContent = file.name;
-        card.append(image, name);
-        grid.append(card);
+      selectedPhotos.forEach((file, index) => {
+        const card = create('div', 'preview-card');
+        const image = create('img'); image.alt = file.name; image.src = URL.createObjectURL(file); previewUrls.push(image.src);
+        const name = create('span', '', file.name);
+        const remove = create('button', 'photo-remove', translate('Remove photo')); remove.type = 'button';
+        remove.addEventListener('click', () => { selectedPhotos.splice(index, 1); showPhotos(); });
+        card.append(image, name, remove); grid.append(card);
       });
-      if (files.length && !grid.children.length) photoError.textContent = 'Please choose an image file.';
     }
-
-    input.addEventListener('change', () => showPhotos(input.files));
+    function addSelectedPhotos(files) {
+      const additions = Array.from(files);
+      // Clear the picker even after an error, so the same file can be selected again.
+      input.value = '';
+      if (additions.some(file => !file.type.startsWith('image/'))) { photoError.textContent = translate('Please choose an image file.'); return; }
+      if (selectedPhotos.length + additions.length > 3) { photoError.textContent = translate('Choose up to 3 photos.'); return; }
+      photoError.textContent = ''; selectedPhotos.push(...additions); showPhotos();
+    }
+    input.addEventListener('change', () => addSelectedPhotos(input.files));
     for (const eventName of ['dragenter', 'dragover']) dropArea.addEventListener(eventName, event => { event.preventDefault(); dropArea.classList.add('is-dragging'); });
     for (const eventName of ['dragleave', 'drop']) dropArea.addEventListener(eventName, event => { event.preventDefault(); dropArea.classList.remove('is-dragging'); });
-    dropArea.addEventListener('drop', event => {
-      input.files = event.dataTransfer.files;
-      showPhotos(input.files);
-    });
+    dropArea.addEventListener('drop', event => addSelectedPhotos(event.dataTransfer.files));
 
     async function saveItem(item) {
       await api('/api/owner/items/' + item.id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item) });
@@ -196,20 +232,42 @@
         const qtyInput = create('input'); qtyInput.name = 'quantity'; qtyInput.type = 'number'; qtyInput.min = '0'; qtyInput.value = item.quantity ?? ''; qtyInput.required = true; qtyLabel.append(qtyInput);
         const timeLabel = create('label', '', 'Reservation deadline');
         const timeInput = create('input'); timeInput.name = 'deadline'; timeInput.type = 'datetime-local'; timeInput.value = (item.deadline || '').slice(0, 16); timeInput.required = true; timeLabel.append(timeInput);
-        timeInput.addEventListener('input', () => timeInput.setCustomValidity(''));
+        timeInput.dataset.maximum = String(item.deadlineMax).slice(0, 16);
+        timeInput.dataset.legacy = String(!item.uploadedAt);
+        setupDeadline(timeInput);
         const originalLabel = create('label', '', 'Original price (¥)');
         const originalInput = create('input'); originalInput.name = 'originalPrice'; originalInput.type = 'number'; originalInput.min = '1'; originalInput.step = '1'; originalInput.value = item.originalPrice || ''; originalInput.required = true; originalLabel.append(originalInput);
         const saleLabel = create('label', '', 'Sale price (¥)');
         const saleInput = create('input'); saleInput.name = 'salePrice'; saleInput.type = 'number'; saleInput.min = '1'; saleInput.step = '1'; saleInput.value = item.salePrice || ''; saleInput.required = true; saleLabel.append(saleInput);
         saleInput.addEventListener('input', () => saleInput.setCustomValidity(''));
-        const photoLabel = create('label', 'replace-photo', 'Replace photo');
-        const photoInput = create('input'); photoInput.type = 'file'; photoInput.accept = 'image/*'; photoLabel.append(photoInput);
+        const photoLabel = create('label', 'replace-photo', translate('Add photos (up to 3)'));
+        const photoInput = create('input'); photoInput.type = 'file'; photoInput.accept = 'image/*'; photoInput.multiple = true; photoLabel.append(photoInput);
+        const photoPreviews = create('div', 'preview-grid editor-photos');
+        let editorPhotos = [];
+        let photosLoaded = false;
+        function showEditorPhotos() {
+          photoPreviews.replaceChildren();
+          editorPhotos.forEach((entry, index) => {
+            const preview = create('div', 'preview-card');
+            const img = create('img'); img.src = entry.url; img.alt = item.name;
+            const removePhoto = create('button', 'photo-remove', translate('Remove photo')); removePhoto.type = 'button';
+            removePhoto.addEventListener('click', () => { editorPhotos.splice(index, 1); showEditorPhotos(); });
+            preview.append(img, removePhoto); photoPreviews.append(preview);
+          });
+        }
+        photoInput.addEventListener('change', () => {
+          const files = Array.from(photoInput.files); photoInput.value = '';
+          if (files.some(file => !file.type.startsWith('image/'))) { formMessage.textContent = translate('Please choose an image file.'); return; }
+          if (editorPhotos.length + files.length > 3) { formMessage.textContent = translate('Choose up to 3 photos.'); return; }
+          files.forEach(file => editorPhotos.push({ file, url: URL.createObjectURL(file) }));
+          showEditorPhotos();
+        });
         const editorActions = create('div', 'editor-actions');
         const remove = create('button', 'delete-button', 'Delete item'); remove.type = 'button'; remove.setAttribute('aria-label', formatMessage('Delete {item}', { item: item.name || translate('Food item') }));
         remove.addEventListener('click', async () => { if (!confirm(window.foodSaveTranslate('Delete this food item?'))) return; try { await api('/api/owner/items/' + item.id, { method: 'DELETE' }); await loadItems(); } catch (error) { formMessage.textContent = error.message; } });
         const save = create('button', 'save-edit-button', 'Save changes'); save.type = 'submit';
         editorActions.append(remove, save);
-        editor.append(nameLabel, qtyLabel, timeLabel, originalLabel, saleLabel, photoLabel, editorActions);
+        editor.append(nameLabel, qtyLabel, timeLabel, originalLabel, saleLabel, photoLabel, photoPreviews, editorActions);
         editor.addEventListener('submit', async event => {
           event.preventDefault();
           if (!validateDeadline(timeInput)) return;
@@ -222,12 +280,18 @@
           item.salePrice = Number(saleInput.value);
           try {
             const updated = { ...item, photo: undefined };
-            if (photoInput.files[0]) updated.photo = await compressImage(photoInput.files[0]);
+            if (!photosLoaded || !editorPhotos.length) { formMessage.textContent = translate("Upload at least one food photo to continue."); return; }
+            updated.photos = await Promise.all(editorPhotos.map(entry => entry.file ? compressImage(entry.file) : entry.index));
             await saveItem(updated);
             formMessage.textContent = 'Food item updated.';
           } catch (error) { formMessage.textContent = error.message; }
         });
-        edit.addEventListener('click', () => { editor.hidden = !editor.hidden; edit.setAttribute('aria-expanded', String(!editor.hidden)); edit.textContent = editor.hidden ? 'Edit' : 'Close'; edit.setAttribute('aria-label', formatMessage(editor.hidden ? 'Edit {item}' : 'Close editor for {item}', { item: item.name || translate('Food item') })); });
+        edit.addEventListener('click', async () => {
+          if (editor.hidden && !photosLoaded) {
+            try { const urls = await api('/api/items/' + item.id + '/photos'); editorPhotos = urls.map((url, index) => ({ url, index })); photosLoaded = true; showEditorPhotos(); }
+            catch (error) { formMessage.textContent = error.message; return; }
+          }
+          editor.hidden = !editor.hidden; edit.setAttribute('aria-expanded', String(!editor.hidden)); edit.textContent = editor.hidden ? 'Edit' : 'Close'; edit.setAttribute('aria-label', formatMessage(editor.hidden ? 'Edit {item}' : 'Close editor for {item}', { item: item.name || translate('Food item') })); });
         controls.append(toggle, edit);
         card.append(image, main, controls, editor);
         itemsList.append(card);
@@ -254,7 +318,7 @@
 
     document.querySelector('#special-form').addEventListener('submit', async event => {
       event.preventDefault();
-      if (!input.files.length) { photoError.textContent = 'Upload at least one food photo to continue.'; input.focus(); return; }
+      if (!selectedPhotos.length) { photoError.textContent = 'Upload at least one food photo to continue.'; input.focus(); return; }
       if (!validateDeadline(deadlineInput)) return;
       const originalPrice = Number(document.querySelector('#original-price').value);
       const salePrice = Number(document.querySelector('#sale-price').value);
@@ -265,21 +329,16 @@
       addButton.disabled = true;
       addButton.textContent = 'Preparing photos…';
       formMessage.textContent = '';
-      let savedCount = 0;
       try {
-        for (const file of input.files) {
-          await api('/api/owner/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: document.querySelector('#food-name').value.trim(), quantity: document.querySelector('#quantity').value, originalPrice, salePrice, deadline: document.querySelector('#deadline-time').value, photo: await compressImage(file) }) });
-          savedCount++;
-        }
-        {
-          await loadItems();
-          document.querySelector('#special-form').reset();
-          showPhotos([]);
-          formMessage.textContent = 'Food item added. You can edit it or mark it sold out below.';
-          document.querySelector('#items-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        const photos = await Promise.all(selectedPhotos.map(compressImage));
+        await api('/api/owner/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: document.querySelector('#food-name').value.trim(), quantity: document.querySelector('#quantity').value, originalPrice, salePrice, deadline: document.querySelector('#deadline-time').value, photos }) });
+        await loadItems();
+        document.querySelector('#special-form').reset();
+        selectedPhotos = []; showPhotos();
+        formMessage.textContent = 'Food item added. You can edit it or mark it sold out below.';
+        document.querySelector('#items-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch (error) {
-        formMessage.textContent = (savedCount ? formatMessage('{count} item(s) were saved before the error. Check your list before retrying.', { count: savedCount }) + ' ' : '') + window.foodSaveTranslate(error.message || 'Could not save the item. Please try again.');
+        formMessage.textContent = translate(error.message || 'Could not save the item. Please try again.');
       } finally {
         addButton.disabled = false;
         addButton.innerHTML = 'Add food item <span aria-hidden="true">→</span>';

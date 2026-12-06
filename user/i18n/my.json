@@ -303,5 +303,18 @@
   "Food Save · App view": "Food Save · အက်ပ်မြင်ကွင်း",
   "Sign in · The Good Store": "ဝင်ရန် · The Good Store",
   "Add a food special · The Good Store": "အစားအစာထည့်ရန် · The Good Store",
-  "Shop bookings · The Good Store": "ဆိုင်မှာယူမှုများ · The Good Store"
+  "Shop bookings · The Good Store": "ဆိုင်မှာယူမှုများ · The Good Store",
+  "JPG, PNG or WEBP · Up to 3 photos": "JPG၊ PNG သို့မဟုတ် WEBP · ဓာတ်ပုံ ၃ ပုံအထိ",
+  "Remove photo": "ဓာတ်ပုံဖယ်ရှားရန်",
+  "Choose up to 3 photos.": "ဓာတ်ပုံ ၃ ပုံအထိ ရွေးချယ်ပါ။",
+  "Add photos (up to 3)": "ဓာတ်ပုံထည့်ရန် (၃ ပုံအထိ)",
+  "View details": "အသေးစိတ်ကြည့်ရန်",
+  "Enlarged photo": "ချဲ့ထားသောဓာတ်ပုံ",
+  "Enlarge photo": "ဓာတ်ပုံချဲ့ရန်",
+  "Previous": "ရှေ့သို့",
+  "Next": "နောက်သို့",
+  "Could not load photos. Please try again.": "ဓာတ်ပုံများကို ဖွင့်၍မရပါ။ ထပ်ကြိုးစားပါ။",
+  "Use Japan Standard Time (JST).": "ဂျပန်စံတော်ချိန် (JST) ကို အသုံးပြုပါ။",
+  "Choose a deadline within 48 hours of upload.": "တင်ပြီး ၄၈ နာရီအတွင်း နောက်ဆုံးရက်ကို ရွေးပါ။",
+  "This older item cannot be extended beyond its current deadline.": "ယခင်ပစ္စည်း၏ လက်ရှိနောက်ဆုံးရက်ထက် တိုး၍မရပါ။"
 }

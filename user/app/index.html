@@ -38,6 +38,17 @@
       </main>
     </div>
   </div>
+  <!-- Customers can see all photos without leaving the app view. -->
+  <dialog id="product-dialog" aria-labelledby="product-title">
+    <div class="dialog-header"><h2 id="product-title"></h2><button type="button" id="close-product" class="close" aria-label="Close">×</button></div>
+    <p id="product-shop" class="muted"></p><p id="product-prices"></p><p id="product-deadline" class="muted"></p>
+    <div id="product-photos" class="product-photos"></div>
+  </dialog>
+  <dialog id="image-dialog" aria-label="Enlarged photo">
+    <div class="dialog-header"><span></span><button type="button" id="close-image" class="close" aria-label="Close">×</button></div>
+    <img id="large-photo" alt="">
+    <div class="image-navigation"><button type="button" id="previous-photo">Previous</button><span id="photo-number"></span><button type="button" id="next-photo">Next</button></div>
+  </dialog>
   <dialog id="booking-dialog" aria-labelledby="booking-title">
     <form id="booking-form">
       <div class="dialog-header"><h2 id="booking-title">Reserve food</h2><button type="button" id="close-dialog" class="close" aria-label="Close">×</button></div>

@@ -7,3 +7,9 @@ CREATE TABLE IF NOT EXISTS gs_customer_bookings (booking_id BIGINT PRIMARY KEY, 
 CREATE TABLE IF NOT EXISTS gs_booking_notifications (id BIGINT AUTO_INCREMENT PRIMARY KEY, booking_id BIGINT NOT NULL, status VARCHAR(20) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, read_at TIMESTAMP NULL, INDEX (booking_id, read_at), FOREIGN KEY (booking_id) REFERENCES gs_bookings(id));
 CREATE TABLE IF NOT EXISTS gs_owner_booking_notifications (id BIGINT AUTO_INCREMENT PRIMARY KEY, booking_id BIGINT NOT NULL UNIQUE, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, read_at TIMESTAMP NULL, INDEX (read_at), FOREIGN KEY (booking_id) REFERENCES gs_bookings(id));
 CREATE TABLE IF NOT EXISTS gs_remember_tokens (token_hash CHAR(64) PRIMARY KEY, role VARCHAR(16) NOT NULL, principal_id BIGINT NOT NULL, expires_at DATETIME NOT NULL, INDEX (expires_at));
+
+-- Extra images use their own table so existing products do not need a migration.
+CREATE TABLE IF NOT EXISTS gs_item_images (item_id BIGINT NOT NULL, position INT NOT NULL, image MEDIUMBLOB NOT NULL, PRIMARY KEY (item_id, position), FOREIGN KEY (item_id) REFERENCES gs_items(id));
+
+-- New items keep their original upload time; old items remain unchanged.
+CREATE TABLE IF NOT EXISTS gs_item_uploads (item_id BIGINT PRIMARY KEY, uploaded_at DATETIME(6) NOT NULL, FOREIGN KEY (item_id) REFERENCES gs_items(id));

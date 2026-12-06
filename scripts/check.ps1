@@ -178,13 +178,81 @@ Step 'A new shop has no unread booking notifications' {
 
 # Smallest valid JPEG header; the server only checks the first two bytes.
 $photo = 'data:image/jpeg;base64,' + [Convert]::ToBase64String([byte[]](0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10))
-# Two days ahead: the server checks deadlines in the shop's time zone (APP_TIME_ZONE), which can differ from this PC.
-$deadline = (Get-Date).AddDays(2).ToString('yyyy-MM-ddTHH:mm', $invariant)
+$japanTime = [TimeZoneInfo]::FindSystemTimeZoneById('Tokyo Standard Time')
+$japanNow = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $japanTime).DateTime
+$deadline = $japanNow.AddHours(3).ToString('yyyy-MM-ddTHH:mm', $invariant)
 $itemId = $null
 Step 'Owner adds a food item' {
     $r = Send 'POST' '/api/owner/items' $owner @{ name = "Self-test bread $stamp"; quantity = 5; originalPrice = 900; salePrice = 600; deadline = $deadline; photo = $photo }
     Set-Variable -Name itemId -Value $r.id -Scope Script
     "item id: $($r.id)"
+} | Out-Null
+Step 'Deadlines use Japan time for new and edited items' {
+    $japanNow = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $japanTime).DateTime
+    $values = @($japanNow.Date.AddDays(-1).AddHours(12), $japanNow.AddMinutes(-5))
+    foreach ($value in $values) {
+        $dateText = $value.ToString('yyyy-MM-ddTHH:mm', $invariant)
+        $rejectedCreate = $false
+        try { Send 'POST' '/api/owner/items' $owner @{ name = 'Deadline test'; quantity = 1; originalPrice = 900; salePrice = 600; deadline = $dateText; photo = $photo } | Out-Null } catch { $rejectedCreate = [int]$_.Exception.Response.StatusCode -eq 400 }
+        Assert $rejectedCreate "Past deadline was accepted for a new item: $dateText"
+        $rejectedEdit = $false
+        try { Send 'PUT' "/api/owner/items/$itemId" $owner @{ name = 'Deadline test'; quantity = 5; originalPrice = 900; salePrice = 600; deadline = $dateText; soldOut = $false } | Out-Null } catch { $rejectedEdit = [int]$_.Exception.Response.StatusCode -eq 400 }
+        Assert $rejectedEdit "Past deadline was accepted for an edited item: $dateText"
+    }
+    $futureDates = @($japanNow.Date.AddDays(1).AddHours(12))
+    # At the very end of the day, there may be no future whole minute today.
+    if ($japanNow.TimeOfDay.TotalMinutes -lt 1438) { $futureDates += $japanNow.Date.AddHours(23).AddMinutes(59) }
+    foreach ($value in $futureDates) {
+        $dateText = $value.ToString('yyyy-MM-ddTHH:mm', $invariant)
+        $item = Send 'POST' '/api/owner/items' $owner @{ name = 'Deadline test'; quantity = 1; originalPrice = 900; salePrice = 600; deadline = $dateText; photo = $photo }
+        try {
+            $updated = Send 'PUT' "/api/owner/items/$($item.id)" $owner @{ name = 'Deadline test'; quantity = 1; originalPrice = 900; salePrice = 600; deadline = $dateText; soldOut = $false }
+            Assert $updated.ok 'A future deadline could not be saved when editing'
+            $visible = @(Send 'GET' '/api/items' $customer $null) | Where-Object { $_.id -eq $item.id }
+            Assert ($null -ne $visible) 'A future Japan-time deadline is missing from customer items'
+        } finally { Send 'DELETE' "/api/owner/items/$($item.id)" $owner $null | Out-Null }
+    }
+} | Out-Null
+Step 'Deadline stays within 48 hours of the original upload' {
+    $now = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $japanTime).DateTime
+    $tooLate = $now.AddHours(48).AddMinutes(5).ToString('yyyy-MM-ddTHH:mm', $invariant)
+    $rejected = $false
+    try { Send 'POST' '/api/owner/items' $owner @{ name = 'Deadline limit test'; quantity = 1; originalPrice = 900; salePrice = 600; deadline = $tooLate; photo = $photo } | Out-Null } catch { $rejected = [int]$_.Exception.Response.StatusCode -eq 400 }
+    Assert $rejected 'A new item accepted a deadline more than 48 hours away'
+    $item = @(Send 'GET' '/api/owner/items' $owner $null) | Where-Object { $_.id -eq $itemId }
+    Assert ($null -ne $item.uploadedAt -and $null -ne $item.deadlineMax) 'Upload time or maximum deadline is missing'
+    $uploadedAt = [DateTime]::Parse($item.uploadedAt, $invariant)
+    $maximum = [DateTime]::Parse($item.deadlineMax, $invariant)
+    Assert ($maximum -eq $uploadedAt.AddHours(48)) 'Maximum is not 48 hours after the upload'
+    $atLimit = $maximum.ToString('yyyy-MM-ddTHH:mm:ss.ffffff', $invariant)
+    Send 'PUT' "/api/owner/items/$itemId" $owner @{ name = "Self-test bread $stamp"; quantity = 5; originalPrice = 900; salePrice = 600; deadline = $atLimit; soldOut = $false } | Out-Null
+    $pastLimit = $maximum.AddSeconds(1).ToString('yyyy-MM-ddTHH:mm:ss.ffffff', $invariant)
+    $rejected = $false
+    try { Send 'PUT' "/api/owner/items/$itemId" $owner @{ name = "Self-test bread $stamp"; quantity = 5; originalPrice = 900; salePrice = 600; deadline = $pastLimit; soldOut = $false } | Out-Null } catch { $rejected = [int]$_.Exception.Response.StatusCode -eq 400 }
+    Assert $rejected 'Editing extended the deadline beyond the original upload limit'
+    $again = @(Send 'GET' '/api/owner/items' $owner $null) | Where-Object { $_.id -eq $itemId }
+    Assert ($again.uploadedAt -eq $item.uploadedAt -and $again.deadlineMax -eq $item.deadlineMax) 'Editing changed the original upload time'
+    Send 'PUT' "/api/owner/items/$itemId" $owner @{ name = "Self-test bread $stamp"; quantity = 5; originalPrice = 900; salePrice = 600; deadline = $deadline; soldOut = $false } | Out-Null
+} | Out-Null
+Step 'Photos can be added, removed and reordered without changing old items' {
+    $photo2 = 'data:image/jpeg;base64,' + [Convert]::ToBase64String([byte[]](0xFF, 0xD8, 0x02))
+    $photo3 = 'data:image/jpeg;base64,' + [Convert]::ToBase64String([byte[]](0xFF, 0xD8, 0x03))
+    $newItem = Send 'POST' '/api/owner/items' $owner @{ name = 'Photo test'; quantity = 1; originalPrice = 900; salePrice = 600; deadline = $deadline; photos = @($photo, $photo2, $photo3) }
+    try {
+        $photos = Send 'GET' "/api/items/$($newItem.id)/photos" $customer $null
+        Assert ($photos.Count -eq 3) 'Expected three images'
+        $before = Invoke-WebRequest "$base$($photos[2])" -UseBasicParsing
+        Send 'PUT' "/api/owner/items/$($newItem.id)" $owner @{ name = 'Photo test'; quantity = 1; originalPrice = 900; salePrice = 600; deadline = $deadline; photos = @(2, $photo2); soldOut = $false } | Out-Null
+        $after = Invoke-WebRequest "$base/api/items/$($newItem.id)/image" -UseBasicParsing
+        Assert ([Convert]::ToBase64String($before.Content) -eq [Convert]::ToBase64String($after.Content)) 'First photo was not updated'
+        $photos = Send 'GET' "/api/items/$($newItem.id)/photos" $customer $null
+        Assert ($photos.Count -eq 2) 'Expected two photos after editing'
+        $legacy = Send 'GET' "/api/items/$itemId/photos" $customer $null
+        Assert ($legacy.Count -eq 1) 'Existing one-photo product changed'
+        $rejected = $false
+        try { Send 'PUT' "/api/owner/items/$($newItem.id)" $owner @{ name = 'Photo test'; quantity = 1; originalPrice = 900; salePrice = 600; deadline = $deadline; photos = @(0, $photo, $photo2, $photo3) } | Out-Null } catch { $rejected = [int]$_.Exception.Response.StatusCode -eq 400 }
+        Assert $rejected 'More than three photos should be rejected'
+    } finally { Send 'DELETE' "/api/owner/items/$($newItem.id)" $owner $null | Out-Null }
 } | Out-Null
 Step 'Customers can see the food item' {
     $items = @(Send 'GET' '/api/items' $customer $null)
@@ -200,6 +268,17 @@ Step 'A signed-out visitor cannot reserve' {
 Step 'Customer creates an account' {
     $r = Send 'POST' '/api/customer/register' $customer @{ name = 'Self Test'; email = $customerEmail; password = $password }
     Assert ($r.name -eq 'Self Test') 'No customer name in the answer'
+} | Out-Null
+Step 'Customers cannot reserve after the deadline' {
+    $now = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $japanTime).DateTime
+    $soon = $now.AddSeconds(8).ToString('yyyy-MM-ddTHH:mm:ss', $invariant)
+    $item = Send 'POST' '/api/owner/items' $owner @{ name = 'Expiry test'; quantity = 1; originalPrice = 900; salePrice = 600; deadline = $soon; photo = $photo }
+    try {
+        Start-Sleep -Seconds 9
+        $rejected = $false
+        try { Send 'POST' '/api/bookings' $customer @{ itemId = $item.id; quantity = 1 } | Out-Null } catch { $rejected = [int]$_.Exception.Response.StatusCode -eq 409 }
+        Assert $rejected 'A customer could reserve after the deadline'
+    } finally { Send 'DELETE' "/api/owner/items/$($item.id)" $owner $null | Out-Null }
 } | Out-Null
 Step 'Signed-in customer goes straight to the app view' {
     foreach ($path in '/', '/user/index.html', '/user/app/index.html') {
