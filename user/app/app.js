@@ -9,7 +9,8 @@ const badge = document.querySelector('#badge');
 const dialog = document.querySelector('#booking-dialog');
 const form = document.querySelector('#booking-form');
 let role = new URLSearchParams(location.search).get('role') === 'owner' ? 'owner' : 'customer';
-let currentPage = 'home';
+// "#bookings" opens the bookings page first, for the link after a booking on the website.
+let currentPage = location.hash === '#bookings' ? 'bookings' : 'home';
 let renderNumber = 0;
 let selectedItem = null;
 let bookingInProgress = false;
@@ -73,7 +74,8 @@ async function updateBadge(expectedRole = role) {
     if (role !== expectedRole) return;
     badge.textContent = String(notes.length);
     badge.hidden = notes.length === 0;
-    document.querySelector('[data-page="bookings"]').setAttribute('aria-label', notes.length ? `${tr('Bookings')}, ${format('{count} unread notifications', { count: notes.length })}` : tr('Bookings'));
+    const label = document.querySelector('#bookings-label').textContent;
+    document.querySelector('[data-page="bookings"]').setAttribute('aria-label', notes.length ? `${label}, ${format('{count} unread notifications', { count: notes.length })}` : label);
   } catch (error) { if (role === expectedRole) { badge.hidden = true; document.querySelector('[data-page="bookings"]').removeAttribute('aria-label'); } }
 }
 async function markRead(expectedRole) {
@@ -82,9 +84,9 @@ async function markRead(expectedRole) {
   if (notes.length) await api(path + '/read', jsonPost({ ids: notes.map(note => note.id) }));
   await updateBadge(expectedRole);
 }
-function signInPrompt(page, expectedRole) {
-  empty(page, expectedRole === 'owner' ? 'Please sign in to your shop owner account to see this page.' : 'Please sign in to your customer account to see this page.');
-  page.append(link('Sign in', expectedRole === 'owner' ? '../../Shop%20owner%20log%20in%20screen/shop-owner-login.html?from=app' : '../login.html?from=app'));
+// Only signed-in people may see the app. Anyone else goes to the matching sign-in page.
+function goToSignIn(expectedRole) {
+  location.replace(expectedRole === 'owner' ? '../../Shop%20owner%20log%20in%20screen/shop-owner-login.html?from=app' : '../login.html?from=app');
 }
 
 async function customerHome(page) {
@@ -110,7 +112,7 @@ async function customerHome(page) {
 async function ownerHome(page) {
   heading(page, 'Your shop, at a glance', 'Welcome back.', 'Manage your food and keep up with customer bookings.');
   let owner;
-  try { owner = await api('/api/owner/me'); } catch (error) { if (error.status === 401) { signInPrompt(page, 'owner'); return; } throw error; }
+  try { owner = await api('/api/owner/me'); } catch (error) { if (error.status === 401) { goToSignIn('owner'); return; } throw error; }
   const [items, bookings] = await Promise.all([api('/api/owner/items'), api('/api/owner/bookings')]);
   const hero = element('div', undefined, 'hero');
   hero.append(element('p', owner.shopName, 'eyebrow'), element('h2', tr('Your shop today')), element('p', format('{items} food items · {bookings} awaiting pickup', { items: items.length, bookings: bookings.filter(b => b.status !== 'PICKED_UP').length }), 'muted'));
@@ -131,7 +133,7 @@ async function bookingsPage(page, expectedRole) {
   heading(page, owner ? 'Your shop' : 'Your reservations', owner ? 'Bookings' : 'My bookings', owner ? 'Keep track of your customers’ pickups.' : 'See your upcoming pickups and previous orders.');
   let bookings;
   try { bookings = await api(owner ? '/api/owner/bookings' : '/api/my-bookings'); }
-  catch (error) { if (owner && error.status === 401) { signInPrompt(page, 'owner'); return; } throw error; }
+  catch (error) { if (error.status === 401) { goToSignIn(expectedRole); return; } throw error; }
   if (!bookings.length) empty(page, 'There are no bookings to show yet.');
   else {
     const grid = element('div', undefined, 'grid');
@@ -158,7 +160,7 @@ async function accountPage(page, expectedRole) {
   heading(page, owner ? 'Your shop' : 'Your details', 'My account', owner ? 'Your shop details in one place.' : 'Your account details in one place.');
   let user;
   try { user = await api(owner ? '/api/owner/me' : '/api/customer/me'); }
-  catch (error) { if (error.status === 401) { signInPrompt(page, expectedRole); return; } throw error; }
+  catch (error) { if (error.status === 401) { goToSignIn(expectedRole); return; } throw error; }
   const card = element('div', undefined, 'card');
   card.append(element('h2', tr(owner ? 'Shop profile' : 'Profile')));
   card.append(element('p', owner ? `${tr('Shop name')}: ${user.shopName}` : `${tr('Name')}: ${user.name}`, 'muted'));
@@ -166,7 +168,7 @@ async function accountPage(page, expectedRole) {
   card.append(element('p', `${tr('Account type')}: ${tr(owner ? 'Shop owner' : 'Customer')}`, 'muted'));
   const signOut = button('Sign out', async () => {
     signOut.disabled = true;
-    try { await api(owner ? '/api/logout' : '/api/customer/logout', { method: 'POST' }); showMessage('You have signed out.'); await render(); }
+    try { await api(owner ? '/api/logout' : '/api/customer/logout', { method: 'POST' }); location.replace(owner ? '../../Shop%20owner%20log%20in%20screen/shop-owner-login.html' : '../index.html?v=customer-login'); }
     catch (error) { showMessage('Could not sign out. Please try again.'); signOut.disabled = false; }
   }, true);
   card.append(signOut); page.append(card);
@@ -178,6 +180,7 @@ async function render() {
   document.querySelector('#customer-role').setAttribute('aria-pressed', String(role === 'customer'));
   document.querySelector('#owner-role').setAttribute('aria-pressed', String(role === 'owner'));
   document.querySelector('#bookings-label').textContent = tr(role === 'owner' ? 'Bookings' : 'My bookings');
+  document.querySelector('#app-home').href = role === 'owner' ? 'index.html?role=owner' : 'index.html';
   Object.entries(pages).forEach(([name, page]) => { page.hidden = name !== targetPage; });
   document.querySelectorAll('[data-page]').forEach(node => { if (node.dataset.page === targetPage) node.setAttribute('aria-current', 'page'); else node.removeAttribute('aria-current'); });
   const scratch = document.createElement('section'); scratch.id = pages[targetPage].id;
@@ -187,9 +190,7 @@ async function render() {
     try { await api(expectedRole === 'owner' ? '/api/owner/me' : '/api/customer/me'); }
     catch (error) {
       if (error.status !== 401) throw error;
-      heading(scratch, 'Welcome', 'Sign in to continue', 'The app is available to signed-in customers and shop owners.');
-      signInPrompt(scratch, expectedRole);
-      if (run === renderNumber) { pages[targetPage].replaceChildren(...scratch.childNodes); badge.hidden = true; document.querySelector('[data-page="bookings"]').removeAttribute('aria-label'); }
+      if (run === renderNumber) goToSignIn(expectedRole);
       return;
     }
     if (run !== renderNumber) return;
@@ -209,7 +210,7 @@ async function openBooking(item) {
   const quantity = document.querySelector('#quantity'); quantity.value = 1; quantity.max = item.quantity;
   updateTotal();
   try { await api('/api/customer/me'); }
-  catch (error) { showMessage('Please sign in again before making a booking.'); await render(); return; }
+  catch (error) { if (error.status === 401) { goToSignIn('customer'); return; } showMessage('Could not check your account. Please try again.'); return; }
   dialog.showModal();
 }
 function updateTotal() { document.querySelector('#booking-total').textContent = selectedItem ? `${tr('Total')}: ${money(Number(document.querySelector('#quantity').value) * Number(selectedItem.salePrice))}` : ''; }
@@ -232,6 +233,8 @@ form.addEventListener('submit', async event => {
   finally { bookingInProgress = false; submit.disabled = false; close.disabled = false; submit.textContent = 'Confirm booking →'; }
 });
 render();
+// After signing out in another tab, a page restored from the back button checks the account again.
+window.addEventListener('pageshow', event => { if (event.persisted) render(); });
 window.addEventListener('languagechange', () => render());
 setInterval(() => { if (!document.hidden) updateBadge(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updateBadge(); });

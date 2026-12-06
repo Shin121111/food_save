@@ -19,7 +19,7 @@
   <div class="site-shell">
     <header class="site-header">
       <a class="brand" href="index.html?v=customer-login"><span class="brand-mark">g</span><span>the good store</span></a>
-      <nav aria-label="Main navigation"><a class="nav-active" href="index.html?v=customer-login">Find food</a><a href="bookings.html?v=customer-login" id="booking-link">My bookings <span class="booking-count" id="booking-count" hidden aria-hidden="true"></span></a><a href="login.html?v=customer-login" id="customer-account">Sign in</a><a href="app/index.html">App view</a></nav>
+      <nav aria-label="Main navigation"><a class="nav-active" href="index.html?v=customer-login">Find food</a><a href="login.html?v=customer-login" id="customer-account">Sign in</a></nav>
       <a class="owner-link" href="../Shop%20owner%20log%20in%20screen/shop-owner-login.html">Shop owner <span>→</span></a>
     </header>
 
@@ -55,7 +55,7 @@
         <div><span id="review-quantity">Quantity: —</span><span id="review-total">Total: —</span></div>
         <div><span>Status</span><span class="booking-status-pill" id="review-status">Requested</span></div>
       </div>
-      <p class="dialog-copy" id="booking-confirmation"></p><a class="dialog-link" href="bookings.html?v=customer-login">View my bookings →</a>
+      <p class="dialog-copy" id="booking-confirmation"></p><a class="dialog-link" href="app/index.html#bookings">View my bookings →</a>
     </section>
     <section id="booking-error" hidden>
       <p class="eyebrow">NOT RESERVED</p><h2 id="booking-error-title" tabindex="-1">Could not reserve</h2><p class="dialog-copy" id="booking-error-message"></p>
@@ -63,7 +63,6 @@
     </section>
   </dialog>
 
-  <script src="booking-notifications.js?v=1"></script>
   <script>
     // These names are shared with the shop-owner page.
     const FOOD_ITEMS_KEY = 'good-store-food-items-v1';
@@ -190,8 +189,6 @@
         card.append(imageArea, cardBody);
         foodGrid.append(card);
       });
-
-      await refreshBookingBadge();
     }
 
     function formatYen(value) {
@@ -262,9 +259,6 @@
       await renderFoodItems();
       for (const item of selected) { const input = document.getElementById(item.id); if (input) input.value = item.value; }
     });
-    window.addEventListener('pageshow', refreshBookingBadge);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBookingBadge(); });
-    setInterval(() => { if (!document.hidden) refreshBookingBadge(); }, 30000);
     renderFoodItems();
   </script>
 </body>

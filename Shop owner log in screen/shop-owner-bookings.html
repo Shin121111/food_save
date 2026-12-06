@@ -122,7 +122,7 @@
         main.append(topLine);
         main.append(createElement('h3', 'product-name', booking.productName));
         main.append(createElement('p', 'customer-name', formatMessage('Customer · {name}', { name: booking.customerName })));
-        main.append(createElement('p', 'reserved-at', formatMessage('Booked {date}', { date: booking.reservedAt })));
+        main.append(createElement('p', 'reserved-at', formatMessage('Booked {date}', { date: String(booking.reservedAt).replace('T', ' ').slice(0, 16) })));
 
         const details = createElement('div', 'booking-details');
         details.append(createElement('div', 'detail-cell', 'Quantity'));
