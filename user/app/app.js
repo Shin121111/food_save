@@ -9,7 +9,8 @@ const badge = document.querySelector('#badge');
 const dialog = document.querySelector('#booking-dialog');
 const form = document.querySelector('#booking-form');
 let role = new URLSearchParams(location.search).get('role') === 'owner' ? 'owner' : 'customer';
-let currentPage = 'home';
+// "#bookings" opens the bookings page first, for the link after a booking on the website.
+let currentPage = location.hash === '#bookings' ? 'bookings' : 'home';
 let renderNumber = 0;
 let selectedItem = null;
 let bookingInProgress = false;
