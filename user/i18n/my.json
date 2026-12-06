@@ -329,7 +329,6 @@
   "Booking cancelled.": "ကြိုတင်မှာယူမှုကို ပယ်ဖျက်ပြီးပါပြီ။",
   "This booking has already changed. The list is now up to date.": "ဤကြိုတင်မှာယူမှု ပြောင်းလဲပြီးဖြစ်သည်။ စာရင်းကို အသစ်ပြင်ပြီးပါပြီ။",
   "Please choose between 1 and 20 portions.": "အရေအတွက် ၁ မှ ၂၀ အတွင်း ရွေးပါ။",
-  "Too many sign-in attempts. Please wait 15 minutes and try again.": "အကောင့်ဝင်ရန် ကြိုးစားမှု များလွန်းသည်။ ၁၅ မိနစ် စောင့်ပြီး ထပ်ကြိုးစားပါ။",
   "Delete this food item? Open bookings for it are cancelled, and the customers are told.": "ဤအစားအစာကို ဖျက်မလား။ ယူရန်ကျန်သော ကြိုတင်မှာယူမှုများကို ပယ်ဖျက်ပြီး ဝယ်သူများကို အသိပေးမည်။",
   "Prices must be whole yen from 1 to 1,000,000.": "စျေးနှုန်းသည် ယန်း ၁ မှ ၁,၀၀၀,၀၀၀ အတွင်း ကိန်းပြည့် ဖြစ်ရမည်။",
   "Portions must be a whole number up to 9,999.": "အရေအတွက်သည် ၉,၉၉၉ အထိ ကိန်းပြည့် ဖြစ်ရမည်။",
@@ -337,5 +336,6 @@
   "The deadline must be in the future.": "နောက်ဆုံးအချိန်သည် အနာဂတ်တွင် ဖြစ်ရမည်။",
   "Please choose a valid deadline.": "မှန်ကန်သော နောက်ဆုံးအချိန်ကို ရွေးပါ။",
   "Customers booked this item while you were editing. Reload the page and check the number of portions.": "သင်ပြင်ဆင်နေစဉ် ဝယ်သူများက ဤပစ္စည်းကို ကြိုတင်မှာယူခဲ့သည်။ စာမျက်နှာကို ပြန်ဖွင့်ပြီး အရေအတွက်ကို စစ်ဆေးပါ။",
-  "Only a booking that is waiting for pickup can be cancelled": "ယူရန်စောင့်နေသော ကြိုတင်မှာယူမှုကိုသာ ပယ်ဖျက်နိုင်သည်"
+  "Only a booking that is waiting for pickup can be cancelled": "ယူရန်စောင့်နေသော ကြိုတင်မှာယူမှုကိုသာ ပယ်ဖျက်နိုင်သည်",
+  "Too many sign-in attempts. Please wait 5 minutes and try again.": "အကောင့်ဝင်ရန် ကြိုးစားမှု များလွန်းသည်။ ၅ မိနစ် စောင့်ပြီး ထပ်ကြိုးစားပါ။"
 }

@@ -295,7 +295,7 @@ form.addEventListener('submit', async event => {
     await api('/api/customer/me');
     const result = await api('/api/bookings', jsonPost({ itemId: selectedItem.id, quantity: Number(form.elements.quantity.value) }));
     dialog.close(); showMessage(format('Booking #{id} requested. Total: {total}. Reserve by {deadline}.', { id: result.id, total: money(result.totalPrice), deadline: date(selectedItem.deadline) })); currentPage = 'bookings'; await render();
-  } catch (error) { document.querySelector('#booking-error').textContent = error.status === 401 ? 'Your session has expired. Close this window and sign in again.' : error.status === 409 ? 'This item is no longer available in that quantity. Please refresh and try again.' : error.status === 400 ? 'Please choose between 1 and 20 portions.' : 'Could not make the booking. Please check your details and try again.'; }
+  } catch (error) { document.querySelector('#booking-error').textContent = error.status === 401 ? 'Your session has expired. Close this window and sign in again.' : error.status === 409 ? 'This item is no longer available in that quantity. Please refresh and try again.' : error.status === 400 ? tr(error.serverMessage || 'Please choose between 1 and 20 portions.') : 'Could not make the booking. Please check your details and try again.'; }
   finally { bookingInProgress = false; submit.disabled = false; close.disabled = false; submit.textContent = 'Confirm booking →'; }
 });
 render();

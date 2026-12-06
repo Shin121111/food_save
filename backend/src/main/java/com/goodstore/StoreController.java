@@ -99,13 +99,11 @@ public class StoreController {
         long id;
         try {
             id = transaction.execute(status -> {
-                // Lock the other table's row range too, so an owner and a customer cannot register one email at the same time.
-                if (!db.queryForList("SELECT id FROM gs_customers WHERE email=? FOR UPDATE", email).isEmpty()) throw conflict("Email already registered");
                 long shopId = insert("INSERT INTO gs_shops(name) VALUES (?)", name);
                 insert("INSERT INTO gs_owners(shop_id,email,password_hash) VALUES (?,?,?)", shopId, email, passwordHash);
                 return shopId;
             });
-        } catch (DuplicateKeyException | org.springframework.dao.PessimisticLockingFailureException e) { throw conflict("Email already registered"); }
+        } catch (DuplicateKeyException e) { throw conflict("Email already registered"); }
         HttpSession session = request.getSession(true); request.changeSessionId(); session.setAttribute("shopId", id);
         rememberMe.setRemembered(request, response, "OWNER", id, Boolean.TRUE.equals(input.get("rememberMe")));
         return Map.of("shopName", name);
@@ -142,10 +140,9 @@ public class StoreController {
         long id;
         try {
             id = transaction.execute(status -> {
-                if (!db.queryForList("SELECT id FROM gs_owners WHERE email=? FOR UPDATE", email).isEmpty()) throw conflict("Email already registered");
                 return insert("INSERT INTO gs_customers(name,email,password_hash) VALUES (?,?,?)", name, email, passwordHash);
             });
-        } catch (DuplicateKeyException | org.springframework.dao.PessimisticLockingFailureException e) { throw conflict("Email already registered"); }
+        } catch (DuplicateKeyException e) { throw conflict("Email already registered"); }
         HttpSession session = request.getSession(true);
         request.changeSessionId();
         attachGuestBookings(session, id);
@@ -255,10 +252,14 @@ public class StoreController {
         if (limits.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         LocalDateTime until=deadline(input, now(), limits.get(0));
         // The edit form sends the stock it showed. If bookings changed it since, saving would sell those portions again.
+        // When the portions were not changed, the stock is left as it is. When they were, the save needs the stock the page showed.
         boolean checkStock = input.get("expectedQuantity") != null;
         int expected = checkStock ? number(input,"expectedQuantity",0,Integer.MAX_VALUE) : 0;
-        int count = db.update("UPDATE gs_items SET name=?,quantity=?,original_price=?,sale_price=?,deadline=?,sold_out=? WHERE id=? AND shop_id=? AND deleted=FALSE" + (checkStock ? " AND quantity=?" : ""),
-            checkStock ? new Object[]{name,quantity,original,sale,until,Boolean.TRUE.equals(input.get("soldOut")),id,sid,expected} : new Object[]{name,quantity,original,sale,until,Boolean.TRUE.equals(input.get("soldOut")),id,sid});
+        boolean soldOut = Boolean.TRUE.equals(input.get("soldOut"));
+        int count = checkStock && quantity == expected
+            ? db.update("UPDATE gs_items SET name=?,original_price=?,sale_price=?,deadline=?,sold_out=? WHERE id=? AND shop_id=? AND deleted=FALSE",name,original,sale,until,soldOut,id,sid)
+            : db.update("UPDATE gs_items SET name=?,quantity=?,original_price=?,sale_price=?,deadline=?,sold_out=? WHERE id=? AND shop_id=? AND deleted=FALSE" + (checkStock ? " AND quantity=?" : ""),
+                checkStock ? new Object[]{name,quantity,original,sale,until,soldOut,id,sid,expected} : new Object[]{name,quantity,original,sale,until,soldOut,id,sid});
         if(count==0 && checkStock) throw conflict("Customers booked this item while you were editing. Reload the page and check the number of portions.");
         if(count==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         if(input.containsKey("photos")) savePhotos(id, sid, input.get("photos"));
@@ -320,8 +321,11 @@ public class StoreController {
     }
     // Cancel an open booking and give its portions back to the item. Used for a mistake, a shop problem or a no-show.
     private void cancelBooking(long bookingId, String status) {
+        // Lock the item first, then the booking: the same order as a new booking and an item delete, so they cannot deadlock.
+        List<Long> itemIds = db.queryForList("SELECT item_id FROM gs_bookings WHERE id=?", Long.class, bookingId);
+        if (itemIds.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        db.queryForList("SELECT id FROM gs_items WHERE id=? FOR UPDATE", itemIds.get(0));
         List<Map<String,Object>> rows = db.queryForList("SELECT item_id, quantity, status FROM gs_bookings WHERE id=? FOR UPDATE", bookingId);
-        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         if (!"REQUESTED".equals(rows.get(0).get("status"))) throw conflict("Only a booking that is waiting for pickup can be cancelled");
         db.update("UPDATE gs_bookings SET status=? WHERE id=?", status, bookingId);
         db.update("UPDATE gs_items SET quantity=quantity+? WHERE id=?", rows.get(0).get("quantity"), rows.get(0).get("item_id"));

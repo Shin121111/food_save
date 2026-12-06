@@ -62,7 +62,7 @@ for (const form of [loginForm, registerForm]) {
         body: JSON.stringify({ name: nameField ? nameField.value.trim() : '', email: emailField.value.trim(), password: passwordField.value, rememberMe: form.elements.rememberMe.checked })
       });
       if (!response.ok) {
-        if (response.status === 429) throw new Error('Too many sign-in attempts. Please wait 15 minutes and try again.');
+        if (response.status === 429) throw new Error('Too many sign-in attempts. Please wait 5 minutes and try again.');
         if (response.status === 409) throw new Error(isRegistration ? 'This email already has an account. Please sign in, or use Shop owner sign in for a shop account.' : 'This is a shop owner account. Please use Shop owner sign in.');
         if (response.status === 401) throw new Error('Email or password is incorrect.');
         throw new Error('Could not complete your request. Please check your details and try again.');

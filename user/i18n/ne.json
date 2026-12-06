@@ -329,7 +329,6 @@
   "Booking cancelled.": "बुकिङ रद्द गरियो।",
   "This booking has already changed. The list is now up to date.": "यो बुकिङ पहिले नै परिवर्तन भइसकेको छ। सूची अद्यावधिक गरियो।",
   "Please choose between 1 and 20 portions.": "कृपया १ देखि २० भाग बीच छान्नुहोस्।",
-  "Too many sign-in attempts. Please wait 15 minutes and try again.": "साइन इन प्रयास धेरै भयो। कृपया १५ मिनेट पर्खेर फेरि प्रयास गर्नुहोस्।",
   "Delete this food item? Open bookings for it are cancelled, and the customers are told.": "यो खाना मेटाउने? यसका खुला बुकिङहरू रद्द हुन्छन्, र ग्राहकहरूलाई जानकारी दिइन्छ।",
   "Prices must be whole yen from 1 to 1,000,000.": "मूल्य १ देखि १,०००,००० येनसम्मको पूर्ण संख्या हुनुपर्छ।",
   "Portions must be a whole number up to 9,999.": "भाग ९,९९९ सम्मको पूर्ण संख्या हुनुपर्छ।",
@@ -337,5 +336,6 @@
   "The deadline must be in the future.": "अन्तिम समय भविष्यमा हुनुपर्छ।",
   "Please choose a valid deadline.": "कृपया मान्य अन्तिम समय छान्नुहोस्।",
   "Customers booked this item while you were editing. Reload the page and check the number of portions.": "तपाईंले सम्पादन गर्दा ग्राहकहरूले यो वस्तु बुक गरे। पृष्ठ फेरि लोड गरेर भागको संख्या जाँच्नुहोस्।",
-  "Only a booking that is waiting for pickup can be cancelled": "लिन बाँकी बुकिङ मात्र रद्द गर्न सकिन्छ"
+  "Only a booking that is waiting for pickup can be cancelled": "लिन बाँकी बुकिङ मात्र रद्द गर्न सकिन्छ",
+  "Too many sign-in attempts. Please wait 5 minutes and try again.": "साइन इन प्रयास धेरै भयो। कृपया ५ मिनेट पर्खेर फेरि प्रयास गर्नुहोस्।"
 }

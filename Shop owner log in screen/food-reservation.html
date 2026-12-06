@@ -269,8 +269,8 @@
           showEditorPhotos();
         });
         const editorActions = create('div', 'editor-actions');
-        const remove = create('button', 'delete-button', 'Delete item');
-        // Deleting cancels this item's open bookings, and the customers are told. remove.type = 'button'; remove.setAttribute('aria-label', formatMessage('Delete {item}', { item: item.name || translate('Food item') }));
+        // Deleting cancels this item's open bookings, and the customers are told.
+        const remove = create('button', 'delete-button', 'Delete item'); remove.type = 'button'; remove.setAttribute('aria-label', formatMessage('Delete {item}', { item: item.name || translate('Food item') }));
         remove.addEventListener('click', async () => { if (!confirm(window.foodSaveTranslate('Delete this food item? Open bookings for it are cancelled, and the customers are told.'))) return; try { await api('/api/owner/items/' + item.id, { method: 'DELETE' }); await loadItems(); } catch (error) { formMessage.textContent = error.message; } });
         const save = create('button', 'save-edit-button', 'Save changes'); save.type = 'submit';
         editorActions.append(remove, save);
