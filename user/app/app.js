@@ -178,7 +178,7 @@ async function bookingsPage(page, expectedRole) {
     for (const booking of bookings) {
       const card = element('article', undefined, 'card');
       const pickedUp = booking.status === 'PICKED_UP';
-      card.append(element('h3', owner ? booking.productName : booking.foodName), element('p', owner ? `${tr('Customer')}: ${booking.customerName}` : `${tr('Shop name')}: ${booking.shopName}`, 'muted'), element('p', `#${booking.id} · ${tr('Quantity')}: ${booking.quantity}`, 'muted'), element('p', `${tr('Total')}: ${money(booking.totalPrice)} · ${date(owner ? booking.reservedAt : booking.bookedAt)}`, 'muted'), element('p', tr(pickedUp ? 'Picked up' : 'Awaiting pickup'), 'status'));
+      card.append(element('h3', owner ? booking.productName : booking.foodName), element('p', owner ? `${tr('Customer')}: ${booking.customerName}` : `${tr('Shop name')}: ${booking.shopName}`, 'muted'), element('p', `#${booking.id} · ${tr('Quantity')}: ${booking.quantity}`, 'muted'), element('p', `${tr('Total')}: ${money(booking.totalPrice)} · ${date(owner ? booking.reservedAt : booking.bookedAt)}`, 'muted'), element('p', tr(pickedUp ? 'Picked up' : 'Awaiting pickup'), `status ${pickedUp ? 'status-picked' : 'status-waiting'}`));
       if (owner && !pickedUp) {
         const pickup = button('Mark as picked up', async () => {
           pickup.disabled = true;

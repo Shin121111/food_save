@@ -90,7 +90,7 @@
         }
         if (booking.deadline) details.append(makeElement('p', 'booking-deadline', formatMessage('Reservation deadline: {deadline}', { deadline: booking.deadline })));
         const status = booking.status === 'PICKED_UP' ? 'Picked up' : booking.status === 'REQUESTED' ? 'Requested' : (booking.status || 'Requested');
-        card.append(icon, details, makeElement('span', 'booking-status', status));
+        card.append(icon, details, makeElement('span', `booking-status ${booking.status === 'PICKED_UP' ? 'status-picked' : 'status-waiting'}`, status));
         bookingList.append(card);
       });
       // Only mark updates for bookings that were actually displayed in this view.
