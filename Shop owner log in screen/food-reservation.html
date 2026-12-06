@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="food-reservation.css">
   <link rel="stylesheet" href="../user/responsive-accessible.css">
+  <script src="/user/i18n/language.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -76,6 +77,10 @@
     const dropArea = document.querySelector('#drop-area');
     const photoError = document.querySelector('#photo-error');
     const formMessage = document.querySelector('#form-message');
+    const translate = text => window.foodSaveTranslate ? window.foodSaveTranslate(text) : text;
+    const formatMessage = (text, values) => window.foodSaveFormat ? window.foodSaveFormat(text, values) : text.replace(/\{(\w+)\}/g, (match, key) => String(values[key] ?? match));
+    // Do not reset an open editor when the language changes.
+    window.addEventListener('languagechange', () => { if (!document.querySelector('.item-editor:not([hidden])')) renderItems(); });
     document.querySelector('#owner-sign-out').addEventListener('click', async event => {
       event.preventDefault();
       try {
@@ -87,7 +92,7 @@
     const deadlineInput = document.querySelector('#deadline-time');
     function validateDeadline(field) {
       field.setCustomValidity(field.value && new Date(field.value).getTime() <= Date.now()
-        ? 'Please choose a future reservation date and time.' : '');
+        ? window.foodSaveTranslate('Please choose a future reservation date and time.') : '');
       return field.reportValidity();
     }
     deadlineInput.addEventListener('input', () => deadlineInput.setCustomValidity(''));
@@ -147,7 +152,7 @@
 
     function renderItems() {
       itemsList.replaceChildren();
-      itemCount.textContent = `${items.length} ${items.length === 1 ? 'item' : 'items'}`;
+      itemCount.textContent = formatMessage('{count} items', { count: items.length });
       if (!items.length) {
         const empty = create('div', 'empty-state');
         empty.append(create('strong', '', 'No food items yet'), create('span', '', 'Add your first item below. You can edit it or mark it sold out here.'));
@@ -163,7 +168,9 @@
         const titleLine = create('div', 'item-title-line');
         titleLine.append(create('h3', '', item.name || 'Food special'), create('span', `availability ${item.soldOut ? 'out' : ''}`, item.soldOut ? 'Sold out' : 'Available'));
         main.append(titleLine);
-        const meta = create('p', 'item-meta', `${item.quantity ? `${item.quantity} portions` : 'Portions not set'} · Reservations close ${item.deadline || 'time not set'}`);
+        const deadlineText = item.deadline || (window.foodSaveTranslate ? window.foodSaveTranslate('Time not set') : 'Time not set');
+        const metaText = item.quantity ? formatMessage('{count} portions · Reservations close {deadline}', { count: item.quantity, deadline: deadlineText }) : `${window.foodSaveTranslate ? window.foodSaveTranslate('Portions not set') : 'Portions not set'} · ${formatMessage('Reservations close {deadline}', { deadline: deadlineText })}`;
+        const meta = create('p', 'item-meta', metaText);
         main.append(meta);
         const price = create('p', 'owner-price');
         if (item.originalPrice && item.salePrice) {
@@ -175,11 +182,11 @@
         const controls = create('div', 'item-controls');
         const toggle = create('button', `toggle-button${item.soldOut ? ' restore' : ''}`, item.soldOut ? 'Mark available' : 'Mark sold out');
         toggle.type = 'button';
-        toggle.setAttribute('aria-label', `${item.soldOut ? 'Mark available' : 'Mark sold out'}: ${item.name || 'food item'}`);
+        toggle.setAttribute('aria-label', formatMessage('{action}: {item}', { action: translate(item.soldOut ? 'Mark available' : 'Mark sold out'), item: item.name || translate('Food item') }));
         toggle.addEventListener('click', async () => { try { await saveItem({ ...item, deadline: item.deadline.slice(0, 16), soldOut: !item.soldOut, photo: undefined }); } catch (error) { formMessage.textContent = error.message; } });
         const edit = create('button', 'edit-button', 'Edit');
         edit.type = 'button';
-        edit.setAttribute('aria-label', `Edit ${item.name || 'food item'}`);
+        edit.setAttribute('aria-label', formatMessage('Edit {item}', { item: item.name || translate('Food item') }));
         edit.setAttribute('aria-expanded', 'false');
         const editor = create('form', 'item-editor');
         editor.hidden = true;
@@ -198,8 +205,8 @@
         const photoLabel = create('label', 'replace-photo', 'Replace photo');
         const photoInput = create('input'); photoInput.type = 'file'; photoInput.accept = 'image/*'; photoLabel.append(photoInput);
         const editorActions = create('div', 'editor-actions');
-        const remove = create('button', 'delete-button', 'Delete item'); remove.type = 'button'; remove.setAttribute('aria-label', `Delete ${item.name || 'food item'}`);
-        remove.addEventListener('click', async () => { if (!confirm('Delete this food item?')) return; try { await api('/api/owner/items/' + item.id, { method: 'DELETE' }); await loadItems(); } catch (error) { formMessage.textContent = error.message; } });
+        const remove = create('button', 'delete-button', 'Delete item'); remove.type = 'button'; remove.setAttribute('aria-label', formatMessage('Delete {item}', { item: item.name || translate('Food item') }));
+        remove.addEventListener('click', async () => { if (!confirm(window.foodSaveTranslate('Delete this food item?'))) return; try { await api('/api/owner/items/' + item.id, { method: 'DELETE' }); await loadItems(); } catch (error) { formMessage.textContent = error.message; } });
         const save = create('button', 'save-edit-button', 'Save changes'); save.type = 'submit';
         editorActions.append(remove, save);
         editor.append(nameLabel, qtyLabel, timeLabel, originalLabel, saleLabel, photoLabel, editorActions);
@@ -209,7 +216,7 @@
           item.name = nameInput.value.trim();
           item.quantity = qtyInput.value;
           item.deadline = timeInput.value;
-          if (Number(saleInput.value) > Number(originalInput.value)) { saleInput.setCustomValidity('Sale price must be less than or equal to the original price.'); saleInput.reportValidity(); return; }
+          if (Number(saleInput.value) > Number(originalInput.value)) { saleInput.setCustomValidity(window.foodSaveTranslate('Sale price must be less than or equal to the original price.')); saleInput.reportValidity(); return; }
           saleInput.setCustomValidity('');
           item.originalPrice = Number(originalInput.value);
           item.salePrice = Number(saleInput.value);
@@ -220,7 +227,7 @@
             formMessage.textContent = 'Food item updated.';
           } catch (error) { formMessage.textContent = error.message; }
         });
-        edit.addEventListener('click', () => { editor.hidden = !editor.hidden; edit.setAttribute('aria-expanded', String(!editor.hidden)); edit.textContent = editor.hidden ? 'Edit' : 'Close'; edit.setAttribute('aria-label', `${editor.hidden ? 'Edit' : 'Close editor for'} ${item.name || 'food item'}`); });
+        edit.addEventListener('click', () => { editor.hidden = !editor.hidden; edit.setAttribute('aria-expanded', String(!editor.hidden)); edit.textContent = editor.hidden ? 'Edit' : 'Close'; edit.setAttribute('aria-label', formatMessage(editor.hidden ? 'Edit {item}' : 'Close editor for {item}', { item: item.name || translate('Food item') })); });
         controls.append(toggle, edit);
         card.append(image, main, controls, editor);
         itemsList.append(card);
@@ -252,7 +259,7 @@
       const originalPrice = Number(document.querySelector('#original-price').value);
       const salePrice = Number(document.querySelector('#sale-price').value);
       if (!originalPrice || !salePrice) { document.querySelector('#original-price').focus(); return; }
-      if (salePrice > originalPrice) { document.querySelector('#sale-price').setCustomValidity('Sale price must be less than or equal to the original price.'); document.querySelector('#sale-price').reportValidity(); return; }
+      if (salePrice > originalPrice) { document.querySelector('#sale-price').setCustomValidity(window.foodSaveTranslate('Sale price must be less than or equal to the original price.')); document.querySelector('#sale-price').reportValidity(); return; }
       document.querySelector('#sale-price').setCustomValidity('');
       const addButton = document.querySelector('.submit-button');
       addButton.disabled = true;
@@ -272,7 +279,7 @@
           document.querySelector('#items-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       } catch (error) {
-        formMessage.textContent = (savedCount ? `${savedCount} item(s) were saved before the error. Check your list before retrying. ` : '') + (error.message || 'Could not save the item. Please try again.');
+        formMessage.textContent = (savedCount ? formatMessage('{count} item(s) were saved before the error. Check your list before retrying.', { count: savedCount }) + ' ' : '') + window.foodSaveTranslate(error.message || 'Could not save the item. Please try again.');
       } finally {
         addButton.disabled = false;
         addButton.innerHTML = 'Add food item <span aria-hidden="true">→</span>';

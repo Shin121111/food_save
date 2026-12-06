@@ -18,7 +18,7 @@ function clearForm(form) {
   const showButton = form.querySelector('.show-password');
   password.type = 'password';
   showButton.textContent = 'SHOW';
-  showButton.setAttribute('aria-label', 'Show password');
+  showButton.setAttribute('aria-label', window.foodSaveTranslate ? window.foodSaveTranslate('Show password') : 'Show password');
 }
 
 document.querySelector('#toggle-mode').addEventListener('click', () => {
@@ -40,7 +40,8 @@ for (const form of [loginForm, registerForm]) {
     const showing = passwordField.type === 'password';
     passwordField.type = showing ? 'text' : 'password';
     event.currentTarget.textContent = showing ? 'HIDE' : 'SHOW';
-    event.currentTarget.setAttribute('aria-label', showing ? 'Hide password' : 'Show password');
+    const label = showing ? 'Hide password' : 'Show password';
+    event.currentTarget.setAttribute('aria-label', window.foodSaveTranslate ? window.foodSaveTranslate(label) : label);
   });
 
   form.addEventListener('submit', async event => {

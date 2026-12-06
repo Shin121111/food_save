@@ -6,8 +6,11 @@ function showOwnerUnreadCount(count) {
   if (!ownerBookingBadge || !ownerBookingLink) return;
   ownerBookingBadge.textContent = String(count);
   ownerBookingBadge.hidden = count === 0;
-  ownerBookingLink.setAttribute('aria-label', count ? `Bookings, ${count} unread ${count === 1 ? 'booking' : 'bookings'}` : 'Bookings');
+  const name = window.foodSaveTranslate ? window.foodSaveTranslate('Bookings') : 'Bookings';
+  const unread = window.foodSaveFormat ? window.foodSaveFormat('{count} unread bookings', { count }) : `${count} unread bookings`;
+  ownerBookingLink.setAttribute('aria-label', count ? `${name}, ${unread}` : name);
 }
+window.addEventListener('languagechange', () => showOwnerUnreadCount(ownerBookingBadge && !ownerBookingBadge.hidden ? Number(ownerBookingBadge.textContent) || 0 : 0));
 
 async function getOwnerUnreadNotifications() {
   const response = await fetch('/api/owner/bookings/notifications', { cache: 'no-store' });
