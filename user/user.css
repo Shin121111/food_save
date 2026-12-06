@@ -30,3 +30,7 @@ button.food-image { width: 100%; padding: 0; border: 0; cursor: pointer; }
 .image-dialog > img { max-width: 100%; max-height: 70vh; object-fit: contain; }
 .image-navigation { display: flex; justify-content: center; align-items: center; gap: 18px; margin-top: 12px; }
 .image-navigation button:disabled { opacity: .45; }
+
+/* Order colors: green while waiting, red after pickup. */
+.booking-status.status-waiting { background: #e6f3e8; color: #235b2d; }
+.booking-status.status-picked { background: #fde9e8; color: #a12620; }

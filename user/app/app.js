@@ -187,7 +187,7 @@ async function bookingsPage(page, expectedRole) {
       const open = booking.status === 'REQUESTED';
       card.append(element('h3', owner ? booking.productName : booking.foodName), element('p', owner ? `${tr('Customer')}: ${booking.customerName}` : `${tr('Shop name')}: ${booking.shopName}`, 'muted'), element('p', `#${booking.id} · ${tr('Quantity')}: ${booking.quantity}`, 'muted'), element('p', `${tr('Total')}: ${money(booking.totalPrice)} · ${date(owner ? booking.reservedAt : booking.bookedAt)}`, 'muted'));
       if (!owner && open && booking.deadline) card.append(element('p', format('Pick up by {date}', { date: date(booking.deadline) }), 'muted'));
-      card.append(element('p', tr(statusLabel(booking.status)), 'status'));
+      card.append(element('p', tr(statusLabel(booking.status)), `status ${open ? 'status-waiting' : 'status-picked'}`));
       if (open) {
         const actions = element('div', undefined, 'button-row');
         if (owner) {

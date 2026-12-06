@@ -18,7 +18,7 @@
 .owner-booking-topline { display: flex; align-items: center; gap: 9px; margin-bottom: 7px; }
 .booking-id { color: #87948a; font-size: 8px; font-weight: 700; letter-spacing: .7px; }
 .booking-status { padding: 4px 7px; border-radius: 10px; font-size: 7px; font-weight: 700; white-space: nowrap; }
-.status-waiting { background: #f7f0e3; color: #987a4c; }.status-picked { background: #edf3eb; color: #5d795f; }
+.status-waiting { background: #e6f3e8; color: #235b2d; }.status-picked { background: #fde9e8; color: #a12620; }
 .product-name { overflow: hidden; margin: 0; color: #354b3d; font: 600 15px 'Playfair Display', Georgia, serif; text-overflow: ellipsis; white-space: nowrap; }
 .customer-name { margin: 6px 0 0; color: #627267; font-size: 10px; font-weight: 600; }.reserved-at { margin: 4px 0 0; color: #a0a8a1; font-size: 8px; }
 .booking-details { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 9px; row-gap: 7px; padding-left: 15px; border-left: 1px solid #edf0eb; }

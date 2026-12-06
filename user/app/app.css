@@ -67,3 +67,7 @@ input { width: 100%; min-height: 44px; padding: 10px; border: 1px solid #d7e1d6;
 #large-photo { max-width: 100%; max-height: 65vh; object-fit: contain; }
 .image-navigation { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 12px; }
 .image-navigation button { padding: 8px; }
+
+/* Order colors: green while waiting, red after pickup. */
+.status.status-waiting { background: #e6f3e8; color: #235b2d; }
+.status.status-picked { background: #fde9e8; color: #a12620; }
