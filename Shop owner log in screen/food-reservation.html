@@ -142,7 +142,12 @@
     async function api(url, options = {}) {
       const response = await fetch(url, options);
       if (response.status === 401) { location.href = 'shop-owner-login.html'; throw new Error('Please sign in'); }
-      if (!response.ok) throw new Error('Could not save the item. Check the details and try again.');
+      if (!response.ok) {
+        // Show the server's reason (for example a past deadline) when it gives one.
+        let reason = '';
+        try { reason = (await response.json()).message || ''; } catch (error) { /* No reason in the answer. */ }
+        throw new Error(translate(reason || 'Could not save the item. Check the details and try again.'));
+      }
       return response.json();
     }
     async function loadItems() { items = await api('/api/owner/items'); renderItems(); }
@@ -196,15 +201,15 @@
         return;
       }
       items.forEach(item => {
-        const card = create('article', `item-card${item.soldOut ? ' sold-out' : ''}`);
+        const card = create('article', `item-card${item.soldOut || item.expired ? ' sold-out' : ''}`);
         const image = create('img', 'item-photo');
         image.src = item.photo;
         image.alt = item.photoName || item.name || 'Food item';
         const main = create('div', 'item-main');
         const titleLine = create('div', 'item-title-line');
-        titleLine.append(create('h3', '', item.name || 'Food special'), create('span', `availability ${item.soldOut ? 'out' : ''}`, item.soldOut ? 'Sold out' : 'Available'));
+        titleLine.append(create('h3', '', item.name || 'Food special'), create('span', `availability ${item.soldOut || item.expired ? 'out' : ''}`, item.expired ? 'Expired' : item.soldOut ? 'Sold out' : 'Available'));
         main.append(titleLine);
-        const deadlineText = item.deadline || (window.foodSaveTranslate ? window.foodSaveTranslate('Time not set') : 'Time not set');
+        const deadlineText = item.deadline ? String(item.deadline).replace('T', ' ').slice(0, 16) : (window.foodSaveTranslate ? window.foodSaveTranslate('Time not set') : 'Time not set');
         const metaText = item.quantity ? formatMessage('{count} portions · Reservations close {deadline}', { count: item.quantity, deadline: deadlineText }) : `${window.foodSaveTranslate ? window.foodSaveTranslate('Portions not set') : 'Portions not set'} · ${formatMessage('Reservations close {deadline}', { deadline: deadlineText })}`;
         const meta = create('p', 'item-meta', metaText);
         main.append(meta);
@@ -219,7 +224,8 @@
         const toggle = create('button', `toggle-button${item.soldOut ? ' restore' : ''}`, item.soldOut ? 'Mark available' : 'Mark sold out');
         toggle.type = 'button';
         toggle.setAttribute('aria-label', formatMessage('{action}: {item}', { action: translate(item.soldOut ? 'Mark available' : 'Mark sold out'), item: item.name || translate('Food item') }));
-        toggle.addEventListener('click', async () => { try { await saveItem({ ...item, deadline: item.deadline.slice(0, 16), soldOut: !item.soldOut, photo: undefined }); } catch (error) { formMessage.textContent = error.message; } });
+        // Sold out has its own request, so it never sends an old portion count back to the server.
+        toggle.addEventListener('click', async () => { toggle.disabled = true; try { await api('/api/owner/items/' + item.id + '/sold-out', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ soldOut: !item.soldOut }) }); await loadItems(); } catch (error) { formMessage.textContent = error.message; toggle.disabled = false; } });
         const edit = create('button', 'edit-button', 'Edit');
         edit.type = 'button';
         edit.setAttribute('aria-label', formatMessage('Edit {item}', { item: item.name || translate('Food item') }));
@@ -263,11 +269,14 @@
           showEditorPhotos();
         });
         const editorActions = create('div', 'editor-actions');
+        // Deleting cancels this item's open bookings, and the customers are told.
         const remove = create('button', 'delete-button', 'Delete item'); remove.type = 'button'; remove.setAttribute('aria-label', formatMessage('Delete {item}', { item: item.name || translate('Food item') }));
-        remove.addEventListener('click', async () => { if (!confirm(window.foodSaveTranslate('Delete this food item?'))) return; try { await api('/api/owner/items/' + item.id, { method: 'DELETE' }); await loadItems(); } catch (error) { formMessage.textContent = error.message; } });
+        remove.addEventListener('click', async () => { if (!confirm(window.foodSaveTranslate('Delete this food item? Open bookings for it are cancelled, and the customers are told.'))) return; try { await api('/api/owner/items/' + item.id, { method: 'DELETE' }); await loadItems(); } catch (error) { formMessage.textContent = error.message; } });
         const save = create('button', 'save-edit-button', 'Save changes'); save.type = 'submit';
         editorActions.append(remove, save);
         editor.append(nameLabel, qtyLabel, timeLabel, originalLabel, saleLabel, photoLabel, photoPreviews, editorActions);
+        // The stock shown when the page loaded. The server refuses the save if bookings changed it since.
+        const loadedQuantity = item.quantity;
         editor.addEventListener('submit', async event => {
           event.preventDefault();
           if (!validateDeadline(timeInput)) return;
@@ -279,7 +288,7 @@
           item.originalPrice = Number(originalInput.value);
           item.salePrice = Number(saleInput.value);
           try {
-            const updated = { ...item, photo: undefined };
+            const updated = { ...item, photo: undefined, expectedQuantity: loadedQuantity };
             if (!photosLoaded || !editorPhotos.length) { formMessage.textContent = translate("Upload at least one food photo to continue."); return; }
             updated.photos = await Promise.all(editorPhotos.map(entry => entry.file ? compressImage(entry.file) : entry.index));
             await saveItem(updated);
