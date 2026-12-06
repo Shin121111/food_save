@@ -45,7 +45,12 @@ function money(value) { return '¥' + Number(value || 0).toLocaleString('ja-JP')
 function date(value) { return value ? String(value).replace('T', ' ').slice(0, 16) : 'Not available'; }
 async function api(path, options = {}) {
   const response = await fetch(path, { cache: 'no-store', ...options });
-  if (!response.ok) { const error = new Error('Could not load this information. Please try again.'); error.status = response.status; throw error; }
+  if (!response.ok) {
+    const error = new Error('Could not load this information. Please try again.'); error.status = response.status;
+    // The server sends a short reason for expected errors, for example a sold-out item.
+    try { error.serverMessage = (await response.json()).message || ''; } catch (ignored) { error.serverMessage = ''; }
+    throw error;
+  }
   return response.json();
 }
 function jsonPost(body) { return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }; }
@@ -78,10 +83,12 @@ async function updateBadge(expectedRole = role) {
     document.querySelector('[data-page="bookings"]').setAttribute('aria-label', notes.length ? `${label}, ${format('{count} unread notifications', { count: notes.length })}` : label);
   } catch (error) { if (role === expectedRole) { badge.hidden = true; document.querySelector('[data-page="bookings"]').removeAttribute('aria-label'); } }
 }
-async function markRead(expectedRole) {
+// Mark as read only the updates for bookings that are on the screen. A newer booking keeps its badge.
+async function markRead(expectedRole, shownBookings) {
   const path = expectedRole === 'owner' ? '/api/owner/bookings/notifications' : '/api/my-bookings/notifications';
-  const notes = await api(path);
-  if (notes.length) await api(path + '/read', jsonPost({ ids: notes.map(note => note.id) }));
+  const shown = new Set(shownBookings.map(booking => String(booking.id)));
+  const ids = (await api(path)).filter(note => shown.has(String(note.bookingId))).map(note => note.id);
+  if (ids.length) await api(path + '/read', jsonPost({ ids }));
   await updateBadge(expectedRole);
 }
 // Only signed-in people may see the app. Anyone else goes to the matching sign-in page.
@@ -153,7 +160,7 @@ async function ownerHome(page) {
   try { owner = await api('/api/owner/me'); } catch (error) { if (error.status === 401) { goToSignIn('owner'); return; } throw error; }
   const [items, bookings] = await Promise.all([api('/api/owner/items'), api('/api/owner/bookings')]);
   const hero = element('div', undefined, 'hero');
-  hero.append(element('p', owner.shopName, 'eyebrow'), element('h2', tr('Your shop today')), element('p', format('{items} food items · {bookings} awaiting pickup', { items: items.length, bookings: bookings.filter(b => b.status !== 'PICKED_UP').length }), 'muted'));
+  hero.append(element('p', owner.shopName, 'eyebrow'), element('h2', tr('Your shop today')), element('p', format('{items} food items · {bookings} awaiting pickup', { items: items.length, bookings: bookings.filter(b => b.status === 'REQUESTED').length }), 'muted'));
   const actions = element('div', undefined, 'button-row');
   actions.append(link('Add or manage food', '../../Shop%20owner%20log%20in%20screen/food-reservation.html'), button('View bookings', () => { currentPage = 'bookings'; render(); }, true));
   page.append(hero, actions, element('h2', tr('Your food')));
@@ -161,7 +168,7 @@ async function ownerHome(page) {
   const grid = element('div', undefined, 'grid');
   for (const item of items) {
     const card = element('article', undefined, 'card');
-    card.append(element('h3', item.name), element('p', `${format('{count} portions', { count: item.quantity })} · ${money(item.salePrice)}`, 'muted'), element('p', tr(item.soldOut || Number(item.quantity) <= 0 ? 'Sold out' : 'Available'), 'status'));
+    card.append(element('h3', item.name), element('p', `${format('{count} portions', { count: item.quantity })} · ${money(item.salePrice)}`, 'muted'), element('p', tr(item.expired ? 'Expired' : item.soldOut || Number(item.quantity) <= 0 ? 'Sold out' : 'Available'), 'status'));
     grid.append(card);
   }
   page.append(grid);
@@ -177,21 +184,41 @@ async function bookingsPage(page, expectedRole) {
     const grid = element('div', undefined, 'grid');
     for (const booking of bookings) {
       const card = element('article', undefined, 'card');
-      const pickedUp = booking.status === 'PICKED_UP';
-      card.append(element('h3', owner ? booking.productName : booking.foodName), element('p', owner ? `${tr('Customer')}: ${booking.customerName}` : `${tr('Shop name')}: ${booking.shopName}`, 'muted'), element('p', `#${booking.id} · ${tr('Quantity')}: ${booking.quantity}`, 'muted'), element('p', `${tr('Total')}: ${money(booking.totalPrice)} · ${date(owner ? booking.reservedAt : booking.bookedAt)}`, 'muted'), element('p', tr(pickedUp ? 'Picked up' : 'Awaiting pickup'), 'status'));
-      if (owner && !pickedUp) {
-        const pickup = button('Mark as picked up', async () => {
-          pickup.disabled = true;
-          try { await api(`/api/owner/bookings/${encodeURIComponent(booking.id)}/pickup`, { method: 'POST' }); showMessage('Booking marked as picked up.'); await render(); }
-          catch (error) { showMessage('Could not update the booking. Please try again.'); pickup.disabled = false; }
-        });
-        card.append(document.createElement('br'), pickup);
+      const open = booking.status === 'REQUESTED';
+      card.append(element('h3', owner ? booking.productName : booking.foodName), element('p', owner ? `${tr('Customer')}: ${booking.customerName}` : `${tr('Shop name')}: ${booking.shopName}`, 'muted'), element('p', `#${booking.id} · ${tr('Quantity')}: ${booking.quantity}`, 'muted'), element('p', `${tr('Total')}: ${money(booking.totalPrice)} · ${date(owner ? booking.reservedAt : booking.bookedAt)}`, 'muted'));
+      if (!owner && open && booking.deadline) card.append(element('p', format('Pick up by {date}', { date: date(booking.deadline) }), 'muted'));
+      card.append(element('p', tr(statusLabel(booking.status)), 'status'));
+      if (open) {
+        const actions = element('div', undefined, 'button-row');
+        if (owner) {
+          const pickup = button('Mark as picked up', () => changeBooking(pickup, 'Mark this booking as picked up?', `/api/owner/bookings/${encodeURIComponent(booking.id)}/pickup`, 'Booking marked as picked up.'));
+          const cancel = button('Cancel booking', () => changeBooking(cancel, 'Cancel this booking? Use this for a no-show or when the food is not available. The customer is told, and the portions go back to your stock.', `/api/owner/bookings/${encodeURIComponent(booking.id)}/cancel`, 'Booking cancelled.'), true);
+          actions.append(pickup, cancel);
+        } else {
+          const cancel = button('Cancel booking', () => changeBooking(cancel, 'Cancel this booking? The portions go back to the shop.', `/api/my-bookings/${encodeURIComponent(booking.id)}/cancel`, 'Booking cancelled.'), true);
+          actions.append(cancel);
+        }
+        card.append(actions);
       }
       grid.append(card);
     }
     page.append(grid);
   }
-  try { await markRead(expectedRole); } catch (error) { showMessage('Bookings loaded, but notifications could not be marked as read.'); }
+  try { await markRead(expectedRole, bookings); } catch (error) { showMessage('Bookings loaded, but notifications could not be marked as read.'); }
+}
+function statusLabel(status) {
+  return { REQUESTED: 'Awaiting pickup', PICKED_UP: 'Picked up', CANCELLED: 'Cancelled', CANCELLED_BY_SHOP: 'Cancelled by the shop' }[status] || 'Awaiting pickup';
+}
+// Pickup and cancel cannot be undone, so each one asks first.
+async function changeBooking(control, question, path, done) {
+  if (!confirm(tr(question))) return;
+  control.disabled = true;
+  try { await api(path, { method: 'POST' }); showMessage(done); await render(); }
+  catch (error) {
+    if (error.status === 401) { goToSignIn(role); return; }
+    showMessage(error.status === 409 ? 'This booking has already changed. The list is now up to date.' : 'Could not update the booking. Please try again.');
+    if (error.status === 409) await render(); else control.disabled = false;
+  }
 }
 async function accountPage(page, expectedRole) {
   const owner = expectedRole === 'owner';
@@ -245,7 +272,8 @@ async function openBooking(item) {
   form.reset();
   document.querySelector('#booking-error').textContent = '';
   document.querySelector('#booking-product').textContent = format('{item} · {price} each', { item: item.name, price: money(item.salePrice) });
-  const quantity = document.querySelector('#quantity'); quantity.value = 1; quantity.max = item.quantity;
+  // One booking can hold up to 20 portions; the server checks the same limit.
+  const quantity = document.querySelector('#quantity'); quantity.value = 1; quantity.max = Math.min(Number(item.quantity), 20);
   updateTotal();
   try { await api('/api/customer/me'); }
   catch (error) { if (error.status === 401) { goToSignIn('customer'); return; } showMessage('Could not check your account. Please try again.'); return; }
@@ -267,7 +295,7 @@ form.addEventListener('submit', async event => {
     await api('/api/customer/me');
     const result = await api('/api/bookings', jsonPost({ itemId: selectedItem.id, quantity: Number(form.elements.quantity.value) }));
     dialog.close(); showMessage(format('Booking #{id} requested. Total: {total}. Reserve by {deadline}.', { id: result.id, total: money(result.totalPrice), deadline: date(selectedItem.deadline) })); currentPage = 'bookings'; await render();
-  } catch (error) { document.querySelector('#booking-error').textContent = error.status === 401 ? 'Your session has expired. Close this window and sign in again.' : error.status === 409 ? 'This item is no longer available in that quantity. Please refresh and try again.' : 'Could not make the booking. Please check your details and try again.'; }
+  } catch (error) { document.querySelector('#booking-error').textContent = error.status === 401 ? 'Your session has expired. Close this window and sign in again.' : error.status === 409 ? 'This item is no longer available in that quantity. Please refresh and try again.' : error.status === 400 ? 'Please choose between 1 and 20 portions.' : 'Could not make the booking. Please check your details and try again.'; }
   finally { bookingInProgress = false; submit.disabled = false; close.disabled = false; submit.textContent = 'Confirm booking →'; }
 });
 render();
