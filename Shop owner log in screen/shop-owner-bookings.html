@@ -89,18 +89,21 @@
       }
     }
 
-    async function markAsPickedUp(bookingId) {
+    // Pickup and cancel cannot be undone, so each one asks first. A 409 means the booking already changed.
+    async function changeBooking(bookingId, action, question) {
+      if (!confirm(window.foodSaveTranslate(question))) return;
       try {
-        const response = await fetch(`/api/owner/bookings/${bookingId}/pickup`, { method: 'POST' });
-        if (!response.ok) throw new Error();
+        const response = await fetch(`/api/owner/bookings/${encodeURIComponent(bookingId)}/${action}`, { method: 'POST' });
+        if (response.status === 401) { location.href = 'shop-owner-login.html'; return; }
+        if (!response.ok && response.status !== 409) throw new Error();
         await refreshBookings();
       } catch (error) { alert(window.foodSaveTranslate('Could not update the booking. Please try again.')); }
     }
 
     function renderBookings() {
       const shopBookings = allBookings;
-      const waiting = shopBookings.filter(booking => booking.status !== 'picked-up').length;
-      const pickedUp = shopBookings.length - waiting;
+      const waiting = shopBookings.filter(booking => booking.status === 'waiting').length;
+      const pickedUp = shopBookings.filter(booking => booking.status === 'picked-up').length;
 
       document.querySelector('#total-count').textContent = String(shopBookings.length);
       document.querySelector('#waiting-count').textContent = String(waiting);
@@ -114,11 +117,13 @@
 
       shopBookings.forEach(booking => {
         const isPickedUp = booking.status === 'picked-up';
+        const isCancelled = booking.status === 'cancelled' || booking.status === 'cancelled-by-shop';
+        const statusText = { 'picked-up': 'Picked up', waiting: 'Awaiting pickup', cancelled: 'Cancelled by the customer', 'cancelled-by-shop': 'Cancelled by the shop' }[booking.status];
         const card = createElement('article', `owner-booking-card${isPickedUp ? ' picked-up' : ''}`);
         const main = createElement('div', 'owner-booking-main');
         const topLine = createElement('div', 'owner-booking-topline');
         topLine.append(createElement('span', 'booking-id', booking.id));
-        topLine.append(createElement('span', `booking-status ${isPickedUp ? 'status-picked' : 'status-waiting'}`, isPickedUp ? 'Picked up' : 'Awaiting pickup'));
+        topLine.append(createElement('span', `booking-status ${isPickedUp || isCancelled ? 'status-picked' : 'status-waiting'}`, statusText));
         main.append(topLine);
         main.append(createElement('h3', 'product-name', booking.productName));
         main.append(createElement('p', 'customer-name', formatMessage('Customer · {name}', { name: booking.customerName })));
@@ -131,12 +136,18 @@
         details.append(createElement('strong', 'detail-value price-value', `¥${Number(booking.totalPrice).toLocaleString('ja-JP')}`));
 
         const actionArea = createElement('div', 'booking-action');
-        const button = createElement('button', `pickup-button${isPickedUp ? ' is-done' : ''}`, isPickedUp ? '✓ Picked up' : 'Mark as picked up');
+        const button = createElement('button', `pickup-button${isPickedUp || isCancelled ? ' is-done' : ''}`, isPickedUp ? '✓ Picked up' : isCancelled ? statusText : 'Mark as picked up');
         button.type = 'button';
-        button.setAttribute('aria-label', formatMessage('{action}: booking {id} for {customer}', { action: translate(isPickedUp ? 'Picked up' : 'Mark as picked up'), id: booking.id, customer: booking.customerName }));
-        button.disabled = isPickedUp;
-        button.addEventListener('click', () => markAsPickedUp(booking.id));
+        button.setAttribute('aria-label', formatMessage('{action}: booking {id} for {customer}', { action: translate(isPickedUp ? 'Picked up' : isCancelled ? statusText : 'Mark as picked up'), id: booking.id, customer: booking.customerName }));
+        button.disabled = isPickedUp || isCancelled;
+        button.addEventListener('click', () => changeBooking(booking.id, 'pickup', 'Mark this booking as picked up?'));
         actionArea.append(button);
+        if (booking.status === 'waiting') {
+          const cancel = createElement('button', 'pickup-button is-done cancel-booking', 'Cancel booking'); cancel.type = 'button';
+          cancel.setAttribute('aria-label', formatMessage('{action}: booking {id} for {customer}', { action: translate('Cancel booking'), id: booking.id, customer: booking.customerName }));
+          cancel.addEventListener('click', () => changeBooking(booking.id, 'cancel', 'Cancel this booking? Use this for a no-show or when the food is not available. The customer is told, and the portions go back to your stock.'));
+          actionArea.append(cancel);
+        }
         card.append(main, details, actionArea);
         bookingList.append(card);
       });
@@ -153,7 +164,7 @@
         const response = await fetch('/api/owner/bookings', { cache: 'no-store' });
         if (response.status === 401) { location.href = 'shop-owner-login.html'; return; }
         if (!response.ok) throw new Error();
-        allBookings = (await response.json()).map(booking => ({ ...booking, status: booking.status === 'PICKED_UP' ? 'picked-up' : 'waiting' }));
+        allBookings = (await response.json()).map(booking => ({ ...booking, status: { PICKED_UP: 'picked-up', CANCELLED: 'cancelled', CANCELLED_BY_SHOP: 'cancelled-by-shop' }[booking.status] || 'waiting' }));
         renderBookings();
         // Mark only the notifications whose bookings are now displayed.
         if (notifications && !document.hidden) {

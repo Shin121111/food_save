@@ -46,6 +46,7 @@ public class RememberMeService {
     public void setRemembered(HttpServletRequest request, HttpServletResponse response, String role, long id, boolean remember) {
         String oldToken = token(request, role);
         if (oldToken != null) db.update("DELETE FROM gs_remember_tokens WHERE token_hash=? AND role=?", hash(oldToken), role);
+        db.update("DELETE FROM gs_remember_tokens WHERE expires_at<CURRENT_TIMESTAMP");
         if (!remember) { cookie(request, response, role, "", Duration.ZERO); return; }
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);

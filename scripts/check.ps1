@@ -428,6 +428,55 @@ Step 'Account notifications persist across sign-ins and remain private' {
     Assert ($history.status -eq 'PICKED_UP') 'Marking an update read removed its booking'
     Send 'POST' '/api/customer/login' $customer @{ email = "customer-$stamp@example.com"; password = $password } | Out-Null
 } | Out-Null
+$extraItemId = $null
+$openBookingId = $null
+# Windows PowerShell 5.1 passes a JSON list as one object; Rows sends each row on its own, so filters see one row at a time.
+function Rows($path, $session) { $list = Send 'GET' $path $session $null; foreach ($row in $list) { $row } }
+function Stock($id) { (@(Rows '/api/owner/items' $owner) | Where-Object { $_.id -eq $id }).quantity }
+function Refused($code, [scriptblock]$call) { try { & $call | Out-Null; return $false } catch { return [int]$_.Exception.Response.StatusCode -eq $code } }
+Step 'Customer cancels an open booking and the portions go back' {
+    $item = Send 'POST' '/api/owner/items' $owner @{ name = "Cancel test $stamp"; quantity = 4; originalPrice = 900; salePrice = 600; deadline = $deadline; photo = $photo }
+    Set-Variable -Name extraItemId -Value $item.id -Scope Script
+    $b = Send 'POST' '/api/bookings' $customer @{ itemId = $item.id; quantity = 3 }
+    Send 'POST' "/api/my-bookings/$($b.id)/cancel" $customer $null | Out-Null
+    $status = (@(Rows '/api/my-bookings' $customer) | Where-Object { $_.id -eq $b.id }).status
+    Assert ($status -eq 'CANCELLED') "Status is $status, expected CANCELLED"
+    Assert ((Stock $item.id) -eq 4) "Stock is $(Stock $item.id), expected 4"
+    Assert (Refused 409 { Send 'POST' "/api/owner/bookings/$($b.id)/pickup" $owner $null }) 'A cancelled booking could be marked as picked up'
+    Assert (Refused 409 { Send 'POST' "/api/my-bookings/$($b.id)/cancel" $customer $null }) 'A booking could be cancelled twice'
+} | Out-Null
+Step 'Owner cancels a no-show booking and the customer is told' {
+    $b = Send 'POST' '/api/bookings' $customer @{ itemId = $extraItemId; quantity = 1 }
+    Send 'POST' "/api/owner/bookings/$($b.id)/cancel" $owner $null | Out-Null
+    $notes = @(Rows '/api/my-bookings/notifications' $customer) | Where-Object { $_.bookingId -eq $b.id }
+    Assert (@($notes).Count -eq 1) 'The customer got no update for the cancelled booking'
+    Assert ((Stock $extraItemId) -eq 4) "Stock is $(Stock $extraItemId), expected 4"
+} | Out-Null
+Step 'Sold out switch and old edit forms never change booked stock' {
+    $b = Send 'POST' '/api/bookings' $customer @{ itemId = $extraItemId; quantity = 2 }
+    Set-Variable -Name openBookingId -Value $b.id -Scope Script
+    Send 'POST' "/api/owner/items/$extraItemId/sold-out" $owner @{ soldOut = $true } | Out-Null
+    Send 'POST' "/api/owner/items/$extraItemId/sold-out" $owner @{ soldOut = $false } | Out-Null
+    Assert ((Stock $extraItemId) -eq 2) "Stock is $(Stock $extraItemId), expected 2"
+    # The page still shows 4 portions. A new portion count must not replace the booked stock.
+    $edit = @{ name = "Cancel test $stamp"; quantity = 6; expectedQuantity = 4; originalPrice = 900; salePrice = 600; deadline = $deadline; soldOut = $false }
+    Assert (Refused 409 { Send 'PUT' "/api/owner/items/$extraItemId" $owner $edit }) 'An edit with an old portion count replaced the booked stock'
+    # A price change from the same old page is saved, and the stock stays as booked.
+    $priceOnly = @{ name = "Cancel test $stamp"; quantity = 4; expectedQuantity = 4; originalPrice = 950; salePrice = 600; deadline = $deadline; soldOut = $false }
+    Send 'PUT' "/api/owner/items/$extraItemId" $owner $priceOnly | Out-Null
+    Assert ((Stock $extraItemId) -eq 2) "Stock is $(Stock $extraItemId), expected 2"
+} | Out-Null
+Step 'Bookings and prices have realistic limits' {
+    Assert (Refused 400 { Send 'POST' '/api/bookings' $customer @{ itemId = $extraItemId; quantity = 21 } }) 'A booking of 21 portions was accepted'
+    Assert (Refused 400 { Send 'POST' '/api/owner/items' $owner @{ name = 'Price limit test'; quantity = 1; originalPrice = 1000001; salePrice = 1; deadline = $deadline; photo = $photo } }) 'A price over 1,000,000 yen was accepted'
+} | Out-Null
+Step 'Deleting an item cancels its open bookings and tells the customer' {
+    Send 'DELETE' "/api/owner/items/$extraItemId" $owner $null | Out-Null
+    $status = (@(Rows '/api/my-bookings' $customer) | Where-Object { $_.id -eq $openBookingId }).status
+    Assert ($status -eq 'CANCELLED_BY_SHOP') "Status is $status, expected CANCELLED_BY_SHOP"
+    $notes = @(Rows '/api/my-bookings/notifications' $customer) | Where-Object { $_.bookingId -eq $openBookingId }
+    Assert (@($notes).Count -eq 1) 'The customer got no update for the deleted item'
+} | Out-Null
 Step 'Owner deletes the test item (cleanup)' {
     Send 'DELETE' "/api/owner/items/$itemId" $owner $null | Out-Null
 } | Out-Null

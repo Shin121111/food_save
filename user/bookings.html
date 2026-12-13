@@ -88,9 +88,24 @@
           const prices = formatMessage('{price} each · Total {total}', { price: `¥${Number(booking.salePrice).toLocaleString('ja-JP')}`, total: `¥${Number(booking.totalPrice).toLocaleString('ja-JP')}` });
           details.append(makeElement('p', 'booking-price', prices));
         }
-        if (booking.deadline) details.append(makeElement('p', 'booking-deadline', formatMessage('Reservation deadline: {deadline}', { deadline: booking.deadline })));
-        const status = booking.status === 'PICKED_UP' ? 'Picked up' : booking.status === 'REQUESTED' ? 'Requested' : (booking.status || 'Requested');
-        card.append(icon, details, makeElement('span', `booking-status ${booking.status === 'PICKED_UP' ? 'status-picked' : 'status-waiting'}`, status));
+        if (booking.deadline && booking.status === 'REQUESTED') details.append(makeElement('p', 'booking-deadline', formatMessage('Pick up by {date}', { date: String(booking.deadline).replace('T', ' ').slice(0, 16) })));
+        const status = { PICKED_UP: 'Picked up', REQUESTED: 'Requested', CANCELLED: 'Cancelled', CANCELLED_BY_SHOP: 'Cancelled by the shop' }[booking.status] || 'Requested';
+        card.append(icon, details, makeElement('span', `booking-status ${booking.status === 'REQUESTED' ? 'status-waiting' : 'status-picked'}`, status));
+        // An open booking can be cancelled; the portions go back to the shop.
+        if (booking.status === 'REQUESTED') {
+          const cancel = makeElement('button', 'book-button', 'Cancel booking'); cancel.type = 'button';
+          cancel.addEventListener('click', async () => {
+            if (!confirm(window.foodSaveTranslate ? window.foodSaveTranslate('Cancel this booking? The portions go back to the shop.') : 'Cancel this booking? The portions go back to the shop.')) return;
+            cancel.disabled = true;
+            try {
+              const response = await fetch(`/api/my-bookings/${encodeURIComponent(booking.id)}/cancel`, { method: 'POST' });
+              if (response.status === 401) { location.href = 'login.html?v=customer-login'; return; }
+              if (!response.ok && response.status !== 409) throw new Error();
+            } catch (error) { cancel.disabled = false; alert(window.foodSaveTranslate ? window.foodSaveTranslate('Could not update the booking. Please try again.') : 'Could not update the booking. Please try again.'); return; }
+            renderBookings();
+          });
+          details.append(cancel);
+        }
         bookingList.append(card);
       });
       // Only mark updates for bookings that were actually displayed in this view.

@@ -94,12 +94,17 @@
       event.preventDefault();
       const message = document.querySelector('#login-message');
       const body = { email: document.querySelector('#email').value, password: document.querySelector('#password').value, shopName: document.querySelector('#shop-name').value, rememberMe: document.querySelector('#owner-remember').checked };
+      // One request at a time, so a double click cannot create the account twice.
+      const submit = document.querySelector('.submit-button');
+      if (submit.disabled) return;
+      submit.disabled = true;
       try {
         const response = await fetch(registering ? '/api/register' : '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (response.status === 429) throw new Error('Too many sign-in attempts. Please wait 5 minutes and try again.');
         if (response.status === 409) throw new Error(registering ? 'This email already has an account. Please sign in, or use the customer sign in for a customer account.' : 'This is a customer account. Please use the customer sign in page.');
         if (!response.ok) throw new Error(registering ? 'Could not create account. Use a valid email and a password of at least 10 characters.' : 'Email or password is incorrect.');
         location.href = fromApp ? '../user/app/index.html?role=owner' : 'food-reservation.html';
-      } catch (error) { message.textContent = error.message; }
+      } catch (error) { message.textContent = window.foodSaveTranslate ? window.foodSaveTranslate(error.message) : error.message; submit.disabled = false; }
     });
     document.querySelector('.show-password').addEventListener('click', function () {
       const password = document.querySelector('#password');
