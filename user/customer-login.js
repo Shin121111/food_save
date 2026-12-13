@@ -6,13 +6,16 @@ let creatingAccount = false;
 async function checkCustomerSession() {
   try {
     const response = await fetch('/api/customer/me', { cache: 'no-store' });
-    if (response.ok) location.replace('app/index.html');
+    if (response.ok) location.replace('index.html?v=customer-login');
   } catch (error) { /* Leave the sign-in form available if the server is unreachable. */ }
 }
 window.addEventListener('pageshow', checkCustomerSession);
 
 function clearForm(form) {
   form.reset();
+  // Clear values that the browser may have filled before the form opened.
+  form.querySelectorAll('input:not([type="checkbox"])').forEach(input => { input.value = ''; });
+  form.elements.rememberMe.checked = false;
   form.querySelector('.login-message').textContent = '';
   const password = form.querySelector('input[name="password"]');
   const showButton = form.querySelector('.show-password');
@@ -27,6 +30,7 @@ document.querySelector('#toggle-mode').addEventListener('click', () => {
   clearForm(registerForm);
   loginForm.hidden = creatingAccount;
   registerForm.hidden = !creatingAccount;
+  if (creatingAccount) clearForm(registerForm);
   document.querySelector('#form-eyebrow').textContent = creatingAccount ? 'NICE TO MEET YOU' : 'WELCOME BACK';
   document.querySelector('#form-title').textContent = creatingAccount ? 'Create your account.' : 'Sign in to your account.';
   document.querySelector('#form-description').textContent = creatingAccount ? 'Join your neighborhood food community.' : 'Your next favorite find is waiting.';
@@ -67,7 +71,7 @@ for (const form of [loginForm, registerForm]) {
         if (response.status === 401) throw new Error('Email or password is incorrect.');
         throw new Error('Could not complete your request. Please check your details and try again.');
       }
-      location.href = 'app/index.html';
+      location.href = 'index.html?v=customer-login';
     } catch (error) { message.textContent = error.message || 'Could not connect. Please try again.'; }
     finally { button.disabled = false; toggle.disabled = false; }
   });

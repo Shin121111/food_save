@@ -61,17 +61,11 @@ Step 'Shop owner page loads' {
     Assert ($page.StatusCode -eq 200) "Status $($page.StatusCode)"
 } | Out-Null
 function Page($path, $session) { Invoke-WebRequest "$base$path" -UseBasicParsing -WebSession $session }
-Step 'Signed-out visitor sees the landing page, and the app view sends them to sign in' {
+Step 'Visitors see the regular website and old app links are redirected' {
     $visitor = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-    Assert ((Page '/' $visitor).Content -match 'food-grid') 'The landing page did not open for a signed-out visitor'
-    $page = Page '/user/app/index.html' $visitor
-    Assert ($page.Content -match 'customer-login-form' -and $page.Content -notmatch 'customer-role') 'A signed-out visitor could open the app view'
-    $page = Page '/user/app/index.html?role=owner' $visitor
-    Assert ($page.Content -match 'owner-login-form' -and $page.Content -notmatch 'customer-role') 'A signed-out visitor could open the owner app view'
-    $script = Invoke-WebRequest "$base/user/app/app.js" -UseBasicParsing
-    Assert ($script.StatusCode -eq 200 -and $script.Content -match '/api/bookings') 'App script is missing'
-    $style = Invoke-WebRequest "$base/user/app/app.css" -UseBasicParsing
-    Assert ($style.StatusCode -eq 200) 'App styles are missing'
+    Assert ((Page '/' $visitor).Content -match 'food-grid') 'The landing page did not open'
+    Assert ((Page '/user/app/index.html' $visitor).Content -match 'food-grid') 'Old customer link did not open the website'
+    Assert ((Page '/user/app/index.html?role=owner' $visitor).Content -match 'special-form') 'Old owner link did not open food management'
 } | Out-Null
 Step 'Language files load for all supported languages' {
     foreach ($language in @('en', 'ja', 'my', 'ne')) {
@@ -280,13 +274,12 @@ Step 'Customers cannot reserve after the deadline' {
         Assert $rejected 'A customer could reserve after the deadline'
     } finally { Send 'DELETE' "/api/owner/items/$($item.id)" $owner $null | Out-Null }
 } | Out-Null
-Step 'Signed-in customer goes straight to the app view' {
-    foreach ($path in '/', '/user/index.html', '/user/app/index.html') {
-        Assert ((Page $path $customer).Content -match 'customer-role') "$path did not open the app view"
-    }
-} | Out-Null
-Step 'Signed-in owner can open the owner app view' {
-    Assert ((Page '/user/app/index.html?role=owner' $owner).Content -match 'customer-role') 'The owner app view did not open'
+Step 'Signed-in customers and owners can use the regular pages' {
+    Assert ((Page '/' $customer).Content -match 'food-grid') 'Customer did not reach the food page'
+    Assert ((Page '/user/bookings.html' $customer).Content -match 'booking-list') 'Customer bookings page did not load'
+    Assert ((Page '/user/account.html' $customer).Content -match 'customer-account-card') 'Customer account page did not load'
+    Assert ((Page '/Shop%20owner%20log%20in%20screen/food-reservation.html' $owner).Content -match 'special-form') 'Owner food page did not load'
+    Assert ((Page '/Shop%20owner%20log%20in%20screen/shop-owner-bookings.html' $owner).Content -match 'booking-list') 'Owner bookings page did not load'
 } | Out-Null
 Step 'Signed-in customer books 2 of the item with no extra details' {
     $r = Send 'POST' '/api/bookings' $customer @{ itemId = $itemId; quantity = 2 }

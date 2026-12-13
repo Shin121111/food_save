@@ -54,7 +54,6 @@
         <p class="form-intro">Your little corner of the world is waiting.</p>
 
         <form id="owner-login-form">
-          <div id="shop-name-field" hidden><label for="shop-name">Shop name</label><div class="input-wrap"><input id="shop-name" name="shopName" type="text" maxlength="150" placeholder="Your shop name"></div></div>
           <label for="email">Email address</label>
           <div class="input-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4.5 7 7.5 5.5L19.5 7"/></svg><input id="email" name="email" type="email" placeholder="you@yourstore.com" autocomplete="username" required></div>
 
@@ -64,56 +63,84 @@
 
           <button class="submit-button" type="submit">Sign in <span aria-hidden="true">→</span></button>
           <p id="login-message" role="status"></p>
-          <p><button type="button" id="register-toggle" style="border:0;background:none;color:#496b54;cursor:pointer">New shop? Create an account</button></p>
         </form>
+        <form id="owner-register-form" autocomplete="off" hidden>
+          <label for="shop-name">Shop name</label><div class="input-wrap"><input id="shop-name" name="shopName" type="text" maxlength="150" placeholder="Your shop name" autocomplete="off" required></div>
+          <label for="owner-register-email">Email address</label>
+          <div class="input-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4.5 7 7.5 5.5L19.5 7"/></svg><input id="owner-register-email" name="email" type="email" placeholder="you@yourstore.com" autocomplete="off" required></div>
+          <div class="password-heading"><label for="owner-register-password">Password</label></div>
+          <div class="input-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10" width="15" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><input id="owner-register-password" name="password" type="password" placeholder="Enter your password" autocomplete="new-password" required><button class="show-password" type="button" aria-label="Show password">SHOW</button></div>
+          <label class="remember"><input type="checkbox" name="rememberMe"><span class="checkmark" aria-hidden="true"></span> Remember me</label>
+          <button class="submit-button" type="submit">Create account</button>
+          <p class="registration-message" role="status"></p>
+        </form>
+        <p><button type="button" id="register-toggle" style="border:0;background:none;color:#496b54;cursor:pointer">New shop? Create an account</button></p>
         <div class="secure-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.7 3 8.2 7 10 4-1.8 7-5.3 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg> Your shop, safe and sound.</div>
       </div>
       <footer class="form-footer"><span>© 2025 The Good Store</span><a href="../user/index.html?v=customer-login">Browse food</a></footer>
     </section>
   </main>
   <script>
-    const fromApp = new URLSearchParams(location.search).get('from') === 'app';
     // A remembered owner may already be signed in when this page opens.
     async function checkOwnerSession() {
       try {
         const response = await fetch('/api/owner/me', { cache: 'no-store' });
-        if (response.ok) location.replace(fromApp ? '../user/app/index.html?role=owner' : 'food-reservation.html');
+        if (response.ok) location.replace('food-reservation.html');
       } catch (error) { /* Leave the sign-in form available if the server is unreachable. */ }
     }
     window.addEventListener('pageshow', checkOwnerSession);
+    const loginForm = document.querySelector('#owner-login-form');
+    const registerForm = document.querySelector('#owner-register-form');
     let registering = false;
+
+    // Each form has its own fields. Clear them when changing screens.
+    function clearOwnerForm(form) {
+      form.reset();
+      form.querySelectorAll('input:not([type="checkbox"])').forEach(input => { input.value = ''; });
+      form.elements.rememberMe.checked = false;
+      const password = form.elements.password;
+      password.type = 'password';
+      const showButton = form.querySelector('.show-password');
+      showButton.textContent = 'SHOW';
+      showButton.setAttribute('aria-label', window.foodSaveTranslate ? window.foodSaveTranslate('Show password') : 'Show password');
+      form.querySelector('[role="status"]').textContent = '';
+    }
     document.querySelector('#register-toggle').addEventListener('click', function () {
       registering = !registering;
-      document.querySelector('#shop-name-field').hidden = !registering;
-      document.querySelector('#shop-name').required = registering;
-      document.querySelector('.submit-button').textContent = registering ? 'Create account' : 'Sign in';
+      clearOwnerForm(loginForm);
+      clearOwnerForm(registerForm);
+      loginForm.hidden = registering;
+      registerForm.hidden = !registering;
+      if (registering) clearOwnerForm(registerForm);
       this.textContent = registering ? 'Already have an account? Sign in' : 'New shop? Create an account';
-      document.querySelector('#login-message').textContent = '';
     });
-    document.querySelector('#owner-login-form').addEventListener('submit', async function (event) {
+    for (const form of [loginForm, registerForm]) {
+    form.addEventListener('submit', async function (event) {
       event.preventDefault();
-      const message = document.querySelector('#login-message');
-      const body = { email: document.querySelector('#email').value, password: document.querySelector('#password').value, shopName: document.querySelector('#shop-name').value, rememberMe: document.querySelector('#owner-remember').checked };
-      // One request at a time, so a double click cannot create the account twice.
-      const submit = document.querySelector('.submit-button');
+      const isRegistration = form === registerForm;
+      const message = form.querySelector('[role="status"]');
+      const body = { email: form.elements.email.value, password: form.elements.password.value, shopName: isRegistration ? form.elements.shopName.value : '', rememberMe: form.elements.rememberMe.checked };
+      // One request at a time prevents accidental double submissions.
+      const submit = form.querySelector('button[type="submit"]');
       if (submit.disabled) return;
       submit.disabled = true;
       try {
-        const response = await fetch(registering ? '/api/register' : '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const response = await fetch(isRegistration ? '/api/register' : '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         if (response.status === 429) throw new Error('Too many sign-in attempts. Please wait 5 minutes and try again.');
-        if (response.status === 409) throw new Error(registering ? 'This email already has an account. Please sign in, or use the customer sign in for a customer account.' : 'This is a customer account. Please use the customer sign in page.');
-        if (!response.ok) throw new Error(registering ? 'Could not create account. Use a valid email and a password of at least 10 characters.' : 'Email or password is incorrect.');
-        location.href = fromApp ? '../user/app/index.html?role=owner' : 'food-reservation.html';
+        if (response.status === 409) throw new Error(isRegistration ? 'This email already has an account. Please sign in, or use the customer sign in for a customer account.' : 'This is a customer account. Please use the customer sign in page.');
+        if (!response.ok) throw new Error(isRegistration ? 'Could not create account. Use a valid email and a password of at least 10 characters.' : 'Email or password is incorrect.');
+        location.href = 'food-reservation.html';
       } catch (error) { message.textContent = window.foodSaveTranslate ? window.foodSaveTranslate(error.message) : error.message; submit.disabled = false; }
     });
-    document.querySelector('.show-password').addEventListener('click', function () {
-      const password = document.querySelector('#password');
+    form.querySelector('.show-password').addEventListener('click', function () {
+      const password = form.elements.password;
       const showing = password.type === 'password';
       password.type = showing ? 'text' : 'password';
       this.textContent = showing ? 'HIDE' : 'SHOW';
       const label = showing ? 'Hide password' : 'Show password';
       this.setAttribute('aria-label', window.foodSaveTranslate ? window.foodSaveTranslate(label) : label);
     });
+    }
   </script>
 </body>
 </html>
